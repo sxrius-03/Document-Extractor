@@ -1,9 +1,10 @@
 document.addEventListener("DOMContentLoaded", () => {
   // Global State
   let currentConfig = { device: "auto" };
-  let hardwareDiagnostics = { cuda_available: false, gpu_name: null, docling_available: false, torch_available: false };
+  let hardwareDiagnostics = { cuda_available: false, gpu_name: null, vram_total_gb: null, vram_free_gb: null, docling_available: false, torch_available: false };
   let recentExtractions = [];
   let activeExtractionId = null;
+  let pendingFiles = [];
 
   // DOM Elements
   const dropZone = document.getElementById("drop-zone");
@@ -15,9 +16,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const viewerDocMeta = document.getElementById("viewer-doc-meta");
   const viewerActions = document.getElementById("viewer-actions");
   const markdownRenderer = document.getElementById("markdown-renderer");
-  const loadingOverlay = document.getElementById("loading-overlay");
-  const progressMessage = document.getElementById("progress-message");
-  const progressStep = document.getElementById("progress-step");
   
   const copyBtn = document.getElementById("copy-btn");
   const downloadBtn = document.getElementById("download-btn");
@@ -26,6 +24,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeConfigBtn = document.getElementById("close-config-btn");
   const configModalOverlay = document.getElementById("config-modal-overlay");
   const saveConfigBtn = document.getElementById("save-config-btn");
+  
+  const pendingFilesContainer = document.getElementById("pending-files-container");
+  const pendingFilesList = document.getElementById("pending-files-list");
+  const btnStartConversion = document.getElementById("btn-start-conversion");
+  const extractionTerminal = document.getElementById("extraction-terminal");
+  const terminalOutput = document.getElementById("terminal-output");
+  const cancelExtractionBtn = document.getElementById("cancel-extraction-btn");
   
   const radAuto = document.getElementById("rad-auto");
   const radCpu = document.getElementById("rad-cpu");
@@ -48,10 +53,43 @@ document.addEventListener("DOMContentLoaded", () => {
   // Load Initial Configurations
   fetchConfig();
 
+  // --- Folder Selection ---
+  async function selectFolder(inputId) {
+    try {
+      const response = await fetch("/api/select-folder");
+      const data = await response.json();
+      if (data.success && data.path) {
+        document.getElementById(inputId).value = data.path;
+      }
+    } catch (err) {
+      showToast("Failed to open folder selector", "danger", "alert-circle");
+    }
+  }
+
+  document.getElementById("select-md-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    selectFolder("config-md-path");
+  });
+
+  document.getElementById("select-img-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    selectFolder("config-img-path");
+  });
+
   // --- Modal Config Management ---
   openConfigBtn.addEventListener("click", () => {
     // Populate form selections based on current state
-    setSelectedDeviceOption(currentConfig.device);
+    setSelectedDeviceOption(currentConfig.device || "auto");
+    document.getElementById("config-md-path").value = currentConfig.md_path || "";
+    document.getElementById("config-img-path").value = currentConfig.img_path || "";
+    
+    const threadsSlider = document.getElementById("config-threads");
+    if (threadsSlider) {
+      threadsSlider.value = currentConfig.num_threads || 4;
+      document.getElementById("thread-count-display").textContent = threadsSlider.value;
+    }
+    updateMemoryCostHint();
+    
     updateDiagnosticsUI();
     configModalOverlay.classList.add("active");
   });
@@ -66,6 +104,14 @@ document.addEventListener("DOMContentLoaded", () => {
       configModalOverlay.classList.remove("active");
     }
   });
+
+  const threadsSlider = document.getElementById("config-threads");
+  if (threadsSlider) {
+    threadsSlider.addEventListener("input", (e) => {
+      document.getElementById("thread-count-display").textContent = e.target.value;
+      updateMemoryCostHint();
+    });
+  }
 
   // Handle segmented hardware option clicks
   deviceOptions.forEach(opt => {
@@ -88,6 +134,46 @@ document.addEventListener("DOMContentLoaded", () => {
       const radio = activeOpt.querySelector("input[type='radio']");
       if (radio) radio.checked = true;
     }
+
+    updateMemoryCostHint();
+  }
+
+  /**
+   * Updates the memory cost hint below the thread slider.
+   * When GPU (or AUTO with CUDA) is selected, shows VRAM usage (~2 GB fixed for GPU inference).
+   * When CPU is selected, shows RAM cost (1.5 GB per thread).
+   */
+  function updateMemoryCostHint() {
+    const selectedRadio = document.querySelector("input[name='device']:checked");
+    const device = selectedRadio ? selectedRadio.value : (currentConfig.device || "auto");
+    const cuda = hardwareDiagnostics.cuda_available;
+
+    const isGpuMode = device === "gpu" || (device === "auto" && cuda);
+
+    const labelEl = document.getElementById("mem-cost-label");
+    const costEl = document.getElementById("ram-cost-display");
+    const descEl = document.getElementById("mem-cost-desc");
+
+    if (!labelEl || !costEl || !descEl) return;
+
+    if (isGpuMode && cuda) {
+      // GPU mode: VRAM cost is fixed (~2 GB for Docling's AI models)
+      const vramTotal = hardwareDiagnostics.vram_total_gb;
+      const vramFree = hardwareDiagnostics.vram_free_gb;
+      labelEl.textContent = "VRAM";
+      costEl.textContent = "~2.0 GB";
+      if (vramTotal !== null && vramFree !== null) {
+        descEl.textContent = `(fixed, GPU models) — ${vramFree} GB free of ${vramTotal} GB total`;
+      } else {
+        descEl.textContent = "(fixed, GPU models)";
+      }
+    } else {
+      // CPU mode: RAM cost scales with threads
+      const threads = parseInt(document.getElementById("config-threads")?.value || currentConfig.num_threads || 4);
+      labelEl.textContent = "RAM";
+      costEl.textContent = `~${(threads * 1.5).toFixed(1)} GB`;
+      descEl.textContent = "(1.5 GB per thread)";
+    }
   }
 
   saveConfigBtn.addEventListener("click", async () => {
@@ -99,10 +185,14 @@ document.addEventListener("DOMContentLoaded", () => {
       saveConfigBtn.disabled = true;
       saveConfigBtn.innerHTML = `<span>Saving...</span>`;
       
+      const mdPath = document.getElementById("config-md-path").value;
+      const imgPath = document.getElementById("config-img-path").value;
+      const numThreads = document.getElementById("config-threads") ? document.getElementById("config-threads").value : 4;
+      
       const response = await fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device: deviceChoice })
+        body: JSON.stringify({ device: deviceChoice, md_path: mdPath, img_path: imgPath, num_threads: numThreads })
       });
       
       const data = await response.json();
@@ -174,13 +264,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Render CUDA state
+    const cudaErrorRow = document.getElementById("cuda-error-row");
+    const cudaErrorMsg = document.getElementById("cuda-error-msg");
     if (hardwareDiagnostics.cuda_available) {
       diagCuda.innerHTML = `<span class="badge-success">CUDA Active</span>`;
       gpuDetectRow.style.display = "flex";
       gpuDetectedName.textContent = hardwareDiagnostics.gpu_name || "NVIDIA Graphics Device";
+      if (cudaErrorRow) cudaErrorRow.style.display = "none";
+    } else if (hardwareDiagnostics.cuda_error) {
+      // CUDA was detected but threw an exception — show the real error
+      diagCuda.innerHTML = `<span class="badge-danger">Error</span>`;
+      gpuDetectRow.style.display = "none";
+      if (cudaErrorRow && cudaErrorMsg) {
+        cudaErrorRow.style.display = "block";
+        cudaErrorMsg.textContent = hardwareDiagnostics.cuda_error;
+      }
     } else {
       diagCuda.innerHTML = `<span class="badge-warning">Unavailable</span>`;
       gpuDetectRow.style.display = "none";
+      if (cudaErrorRow) cudaErrorRow.style.display = "none";
     }
 
     // Render Docling state
@@ -193,78 +295,99 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
   }
 
-  // --- File Drag & Drop Handlers ---
-  ["dragenter", "dragover"].forEach(eventName => {
-    dropZone.addEventListener(eventName, (e) => {
-      e.preventDefault();
-      dropZone.classList.add("dragover");
-    }, false);
-  });
-
-  ["dragleave", "drop"].forEach(eventName => {
-    dropZone.addEventListener(eventName, (e) => {
-      e.preventDefault();
-      dropZone.classList.remove("dragover");
-    }, false);
-  });
-
-  dropZone.addEventListener("drop", (e) => {
-    const dt = e.dataTransfer;
-    const files = dt.files;
-    if (files.length) handleFileSelect(files[0]);
-  });
-
-  fileInput.addEventListener("change", () => {
-    if (fileInput.files.length) handleFileSelect(fileInput.files[0]);
-  });
-
-  function handleFileSelect(file) {
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      showToast("Only PDF documents are supported.", "danger", "alert-circle");
-      return;
-    }
-    uploadDocument(file);
+  // --- File Selection Handlers ---
+  const btnSelectDocs = document.getElementById("btn-select-docs");
+  if (btnSelectDocs) {
+    btnSelectDocs.addEventListener("click", async () => {
+      try {
+        const response = await fetch("/api/select-input-files");
+        const data = await response.json();
+        if (data.success && data.paths && data.paths.length > 0) {
+          data.paths.forEach(path => {
+            if (!pendingFiles.includes(path)) {
+              pendingFiles.push(path);
+            }
+          });
+          updatePendingFilesUI();
+        }
+      } catch (err) {
+        showToast("Failed to open file selector", "danger", "alert-circle");
+      }
+    });
   }
 
-  // --- Document Upload & Async Processing ---
-  async function uploadDocument(file) {
-    const formData = new FormData();
-    formData.append("file", file);
-
-    try {
-      // Trigger loading screen
-      setViewerLoading(true, "Uploading File...", "Sending document securely to converter pipeline");
-      
-      const response = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        pollStatus(data.task_id, data.filename);
-      } else {
-        setViewerLoading(false);
-        showToast(data.error || "Failed to initiate parsing task", "danger", "alert-triangle");
-      }
-    } catch (err) {
-      setViewerLoading(false);
-      showToast("Failed to connect to the backend server", "danger", "wifi-off");
+  function updatePendingFilesUI() {
+    if (pendingFiles.length > 0) {
+      pendingFilesContainer.style.display = "block";
+      pendingFilesList.innerHTML = pendingFiles.map(p => {
+        const name = p.split(/[\\/]/).pop();
+        return `<li style="padding: 0.25rem 0; border-bottom: 1px solid var(--border-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${name}">${name}</li>`;
+      }).join("");
+    } else {
+      pendingFilesContainer.style.display = "none";
     }
+  }
+
+  if (btnStartConversion) {
+    btnStartConversion.addEventListener("click", async () => {
+      if (pendingFiles.length === 0) return;
+      
+      const filesToProcess = [...pendingFiles];
+      pendingFiles = [];
+      updatePendingFilesUI();
+      
+      for (const path of filesToProcess) {
+        await processLocalFile(path);
+      }
+    });
+  }
+  
+  // --- Async Processing ---
+  function processLocalFile(filePath) {
+    return new Promise((resolve) => {
+      // Trigger loading screen
+      setViewerLoading(true, "Initializing Task...", "Connecting to parser backend");
+      
+      extractionTerminal.style.display = "block";
+      terminalOutput.textContent = "";
+      
+      fetch("/api/process-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file_path: filePath })
+      })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          activeExtractionId = data.task_id;
+          if (cancelExtractionBtn) {
+              cancelExtractionBtn.style.display = "inline-flex";
+              cancelExtractionBtn.disabled = false;
+              cancelExtractionBtn.innerHTML = `<i data-lucide="x-circle" style="width: 14px; height: 14px; margin-right: 4px; vertical-align: middle;"></i> Cancelar`;
+              lucide.createIcons();
+          }
+          pollStatus(data.task_id, data.filename, resolve);
+        } else {
+          setViewerLoading(false);
+          showToast(data.error || "Failed to initiate parsing task", "danger", "alert-triangle");
+          resolve();
+        }
+      })
+      .catch(err => {
+        setViewerLoading(false);
+        showToast("Failed to connect to the backend server", "danger", "wifi-off");
+        resolve();
+      });
+    });
   }
 
   function setViewerLoading(isLoading, msg = "", step = "") {
     if (isLoading) {
-      progressMessage.textContent = msg;
-      progressStep.textContent = step;
-      loadingOverlay.classList.add("active");
       viewerActions.style.display = "none";
-    } else {
-      loadingOverlay.classList.remove("active");
     }
   }
 
-  function pollStatus(taskId, filename) {
+  function pollStatus(taskId, filename, onComplete) {
     let attempts = 0;
     const interval = setInterval(async () => {
       attempts++;
@@ -275,13 +398,15 @@ document.addEventListener("DOMContentLoaded", () => {
         if (data.success) {
           const task = data.task;
           
-          if (task.status === "processing") {
-            progressMessage.textContent = task.message || "Running Docling parsing...";
-            progressStep.textContent = `Completed steps... ${task.progress}%`;
-          } 
-          else if (task.status === "completed") {
+          if (task.logs) {
+            terminalOutput.textContent = task.logs.join('\n');
+            extractionTerminal.scrollTop = extractionTerminal.scrollHeight;
+          }
+          
+          if (task.status === "completed") {
             clearInterval(interval);
             setViewerLoading(false);
+            if (cancelExtractionBtn) cancelExtractionBtn.style.display = "none";
             
             // Add to session store
             const newExtraction = {
@@ -290,6 +415,7 @@ document.addEventListener("DOMContentLoaded", () => {
               text: task.result.text,
               device: task.result.device_used,
               warning: task.result.warning,
+              saved_path: task.result.saved_path,
               timestamp: new Date().toLocaleTimeString()
             };
             
@@ -299,27 +425,63 @@ document.addEventListener("DOMContentLoaded", () => {
             updateHistoryUI();
             renderDocument(newExtraction);
             showToast("Document layout extracted successfully!", "success", "check-circle");
+            if (onComplete) onComplete();
           } 
           else if (task.status === "failed") {
             clearInterval(interval);
             setViewerLoading(false);
+            if (cancelExtractionBtn) cancelExtractionBtn.style.display = "none";
             showToast(task.error || "Parser task failed.", "danger", "alert-triangle");
             renderErrorState(task.error || "Unknown extraction pipeline failure.");
+            if (onComplete) onComplete();
           }
         } else {
           clearInterval(interval);
           setViewerLoading(false);
+          if (cancelExtractionBtn) cancelExtractionBtn.style.display = "none";
           showToast("Task tracking session lost.", "danger", "alert-octagon");
+          if (onComplete) onComplete();
         }
       } catch (err) {
         // Tolerates brief connection drops, stops after 5 consecutive failures
         if (attempts > 50) {
           clearInterval(interval);
           setViewerLoading(false);
+          if (cancelExtractionBtn) cancelExtractionBtn.style.display = "none";
           showToast("Failed to contact task monitor.", "danger", "wifi-off");
+          if (onComplete) onComplete();
         }
       }
     }, 1000);
+  }
+  
+  // --- Cancel Extraction Logic ---
+  if (cancelExtractionBtn) {
+    cancelExtractionBtn.addEventListener("click", async () => {
+      if (!activeExtractionId) return;
+      
+      cancelExtractionBtn.disabled = true;
+      cancelExtractionBtn.innerHTML = `<i data-lucide="loader" style="width: 14px; height: 14px; margin-right: 4px; vertical-align: middle;" class="spin"></i> Cancelando...`;
+      lucide.createIcons();
+      
+      try {
+        const response = await fetch(`/api/cancel/${activeExtractionId}`, { method: "POST" });
+        const data = await response.json();
+        if (data.success) {
+          showToast("Sinal de cancelamento enviado.", "info", "info");
+        } else {
+          showToast(data.error || "Erro ao cancelar", "danger", "alert-circle");
+          cancelExtractionBtn.disabled = false;
+          cancelExtractionBtn.innerHTML = `<i data-lucide="x-circle" style="width: 14px; height: 14px; margin-right: 4px; vertical-align: middle;"></i> Cancelar`;
+          lucide.createIcons();
+        }
+      } catch (e) {
+        showToast("Erro de conexão", "danger", "wifi-off");
+        cancelExtractionBtn.disabled = false;
+        cancelExtractionBtn.innerHTML = `<i data-lucide="x-circle" style="width: 14px; height: 14px; margin-right: 4px; vertical-align: middle;"></i> Cancelar`;
+        lucide.createIcons();
+      }
+    });
   }
 
   // --- Render Layout Data in Viewer ---
@@ -338,8 +500,15 @@ document.addEventListener("DOMContentLoaded", () => {
       `;
     }
 
-    markdownRenderer.innerHTML = warningBanner + parseMarkdown(doc.text);
-    viewerActions.style.display = "flex";
+    markdownRenderer.innerHTML = warningBanner + `
+      <div class="empty-state">
+        <i data-lucide="check-circle" style="width: 48px; height: 48px; stroke-width: 1.5; color: var(--color-success); margin-bottom: 1rem; display: block; margin-left: auto; margin-right: auto;"></i>
+        <p>Extração finalizada com sucesso! O arquivo Markdown foi salvo.</p>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem;">Caminho: <strong>${doc.saved_path || "Pasta de origem"}</strong></p>
+      </div>
+    `;
+    viewerActions.style.display = "none"; // Hide copy/download actions
+    lucide.createIcons();
   }
 
   function renderErrorState(errText) {

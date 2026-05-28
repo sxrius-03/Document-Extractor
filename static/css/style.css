@@ -784,6 +784,16 @@ header {
   font-size: 0.7rem;
 }
 
+.badge-danger {
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  padding: 0.1rem 0.5rem;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
 .gpu-detect-box {
   display: flex;
   align-items: center;

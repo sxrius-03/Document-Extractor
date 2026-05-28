@@ -52,15 +52,23 @@
             <span>Upload Document</span>
           </h2>
           
-          <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <div class="upload-zone" id="btn-select-docs" style="cursor: pointer; text-align: center; padding: 2rem;">
             <div class="upload-icon">
-              <i data-lucide="cloud-upload"></i>
+              <i data-lucide="folder-search"></i>
             </div>
             <div class="upload-text">
-              <h3>Drag & drop PDF here</h3>
-              <p>or click to browse local files (Max 50MB)</p>
+              <h3>Select Local Files</h3>
+              <p>Process original files directly</p>
             </div>
-            <input type="file" id="file-input" class="file-input" accept=".pdf">
+          </div>
+          
+          <div id="pending-files-container" style="display: none; margin-top: 1rem;">
+            <h4 style="font-size: 0.9rem; margin-bottom: 0.5rem; color: var(--text-main);">Pending Files:</h4>
+            <ul id="pending-files-list" style="list-style: none; padding: 0.5rem; margin: 0; font-size: 0.85rem; max-height: 120px; overflow-y: auto; background: var(--surface-light); border-radius: var(--radius-sm); border: 1px solid var(--border-color);"></ul>
+            <button class="btn btn-primary" id="btn-start-conversion" style="width: 100%; justify-content: center; margin-top: 1rem;">
+              <i data-lucide="play"></i>
+              <span>Start Conversion</span>
+            </button>
           </div>
         </div>
 
@@ -104,25 +112,28 @@
         <!-- Extraction Display Area -->
         <div class="viewer-body">
           
-          <!-- Processing/Progress Screen -->
-          <div class="processing-overlay" id="loading-overlay">
-            <div class="spinner-container">
-              <div class="spinner-outer"></div>
-              <div class="spinner-inner"></div>
-              <div class="spinner-center"></div>
-            </div>
-            <div class="progress-text">
-              <div class="progress-message" id="progress-message">Running Pipeline...</div>
-              <div class="progress-step" id="progress-step">Parsing document layout...</div>
-            </div>
-          </div>
+
 
           <!-- Renderer -->
           <div class="output-renderer" id="markdown-renderer">
             <div class="empty-state">
               <i data-lucide="sparkles" style="width: 48px; height: 48px; stroke-width: 1.5; color: var(--text-muted); margin-bottom: 1rem; display: block; margin-left: auto; margin-right: auto;"></i>
-              <p>Upload a PDF document to extract clean structure, tables, and paragraphs dynamically formatted into Markdown.</p>
+              <p>Upload document(s) to extract clean structure, tables, and paragraphs dynamically formatted into Markdown.</p>
             </div>
+          </div>
+
+          <!-- Extraction Terminal -->
+          <div class="terminal-panel" id="extraction-terminal" style="display: none; background: #1e1e1e; color: #00ff00; font-family: monospace; padding: 1rem; margin-top: 1rem; border-radius: var(--radius-sm); max-height: 250px; overflow-y: auto; border: 1px solid #333; font-size: 0.85rem;">
+            <div style="font-weight: bold; border-bottom: 1px solid #333; padding-bottom: 0.5rem; margin-bottom: 0.5rem; color: #fff; display: flex; justify-content: space-between; align-items: center;">
+              <span>Extraction Terminal</span>
+              <div style="display: flex; gap: 0.5rem; align-items: center;">
+                 <button class="btn btn-ghost" id="cancel-extraction-btn" style="color: var(--color-danger); border: 1px solid var(--color-danger); padding: 0.25rem 0.5rem; display: none;" title="Cancel Extraction">
+                   <i data-lucide="x-circle" style="width: 14px; height: 14px; margin-right: 4px; vertical-align: middle;"></i> Cancelar
+                 </button>
+                 <i data-lucide="terminal" style="width: 16px; height: 16px;"></i>
+              </div>
+            </div>
+            <div id="terminal-output" style="white-space: pre-wrap; line-height: 1.4;"></div>
           </div>
 
         </div>
@@ -189,6 +200,34 @@
               <i data-lucide="cpu" style="width: 16px; height: 16px;"></i>
               <span id="gpu-detected-name" style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary);"></span>
             </div>
+            <div id="cuda-error-row" style="display: none; margin-top: 0.5rem; padding: 0.5rem 0.75rem; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius-sm);">
+              <div style="font-size: 0.7rem; font-weight: 600; color: #f87171; margin-bottom: 0.2rem; text-transform: uppercase; letter-spacing: 0.05em;">CUDA Detection Error</div>
+              <code id="cuda-error-msg" style="font-size: 0.72rem; color: var(--text-secondary); word-break: break-all; white-space: pre-wrap;"></code>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1rem;">
+          <label class="form-label" for="config-threads">
+            CPU Threads (Docling Pipeline)
+            <span id="thread-count-display" style="float: right; font-weight: bold;">4</span>
+          </label>
+          <input type="range" id="config-threads" class="form-input" min="1" max="16" value="4" style="width: 100%;">
+          <div id="mem-cost-hint" style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
+            Estimated <span id="mem-cost-label">RAM</span> cost: <strong id="ram-cost-display">~6.0 GB</strong>
+            <span id="mem-cost-desc">(1.5 GB per thread)</span>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1rem;">
+          <label class="form-label">Output Paths</label>
+          <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+            <input type="text" id="config-md-path" class="form-input" style="flex: 1; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-light); color: var(--text-main);" placeholder="Markdown Output Path">
+            <button class="btn btn-ghost" id="select-md-btn" style="padding: 0.5rem;" title="Select Folder"><i data-lucide="folder"></i></button>
+          </div>
+          <div style="display: flex; gap: 0.5rem;">
+            <input type="text" id="config-img-path" class="form-input" style="flex: 1; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-light); color: var(--text-main);" placeholder="Images Output Path">
+            <button class="btn btn-ghost" id="select-img-btn" style="padding: 0.5rem;" title="Select Folder"><i data-lucide="folder"></i></button>
           </div>
         </div>
 
