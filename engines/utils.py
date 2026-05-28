@@ -229,3 +229,186 @@ def _ocr_block_tesseract(pil_img) -> str:
         logger.warning(f"PyTesseract block processing failed: {e}")
         return ""
 
+
+# ──────────────────────────────────────────────
+# IMAGES / FIGURES EXTRACTION & INJECTION (IMG-01, IMG-04)
+# ──────────────────────────────────────────────
+def extract_images_with_ocr(doc, img_subdir: str, safe_name: str, start_index: int = 1, use_gpu: bool = True) -> tuple:
+    """
+    Process all pictures in the document (including small inline formulas)
+    to align with the <!-- image --> placeholders in Docling's markdown output.
+
+    Returns (figure_count, [(img_rel_path|None, page, ocr_text, is_figure), ...]).
+    - is_figure=True  → large image, saved to img_subdir and referenced in md.
+    - is_figure=False → inline formula/symbol, only OCR text is inserted into md.
+    """
+    os.makedirs(img_subdir, exist_ok=True)
+    figure_count = 0
+    results = []
+
+    pictures = getattr(doc, "pictures", [])
+    for i, pic in enumerate(pictures):
+        img_ref = getattr(pic, "image", None)
+        page = pic.prov[0].page_no if (getattr(pic, "prov", None) and pic.prov) else 0
+
+        if not img_ref or not getattr(img_ref, "pil_image", None):
+            # Keep placeholder for alignment
+            results.append((None, page, "", False))
+            continue
+
+        w, h = img_ref.pil_image.size
+        mimetype = getattr(img_ref, "mimetype", "image/png")
+        ext = _MIME_TO_EXT.get(mimetype, "png")
+        is_figure = w >= _MIN_PX_SAVE and h >= _MIN_PX_SAVE
+
+        if is_figure:
+            fig_idx = i + start_index
+            img_filename = f"p{page}_fig{fig_idx}.{ext}"
+            img_ref.pil_image.save(os.path.join(img_subdir, img_filename))
+            figure_count += 1
+            img_rel = f"_imagens/{safe_name}/{img_filename}"
+        else:
+            img_rel = None
+
+        if w >= _MIN_PX_OCR and h >= _MIN_PX_OCR:
+            ocr_text = _ocr_image(img_ref.pil_image, inline=not is_figure, use_gpu=use_gpu)
+        else:
+            ocr_text = ""
+
+        results.append((img_rel, page, ocr_text, is_figure))
+
+    return figure_count, results
+
+
+def inject_ocr_into_markdown(md_text: str, ocr_results: list) -> str:
+    """
+    Substitutes <!-- image --> markers in the output markdown in order of appearance:
+    - Large figure: image reference + blockquote with OCR (omitted if OCR text is empty).
+    - Inline (formula/ion): inline OCR text inside backticks.
+    """
+    it = iter(ocr_results)
+
+    def _replace(match):
+        try:
+            img_rel, page, ocr_text, is_figure = next(it)
+        except StopIteration:
+            return match.group(0)
+
+        if is_figure:
+            img_md = f"![Figura pág.{page}]({img_rel})"
+            if ocr_text:
+                indented = ocr_text.replace("\n", "\n> ")
+                return f"{img_md}\n\n> **Texto na imagem:**\n> {indented}"
+            return img_md
+        else:
+            # Inline formula/symbol: insert OCR text in backticks in-flow
+            return f"`{ocr_text}`" if ocr_text else ""
+
+    return re.sub(r'<!-- image -->', _replace, md_text)
+
+
+def _inject_inline_fitz_ocr(md_text: str, pdf_path: str, use_gpu: bool = True) -> tuple:
+    """
+    Uses PyMuPDF to extract inline math/chemistry glyphs that Docling missed,
+    performs inline OCR, and inserts the result relative to surrounding anchor words.
+    """
+    if not _pytesseract_ok:
+        return md_text, 0
+
+    try:
+        import fitz
+    except ImportError:
+        return md_text, 0
+
+    import io
+
+    try:
+        doc = fitz.open(pdf_path)
+    except Exception:
+        return md_text, 0
+
+    injections = []
+
+    for page_num in range(doc.page_count):
+        page = doc[page_num]
+        try:
+            img_infos = page.get_image_info(xrefs=True)
+        except Exception:
+            continue
+        if not img_infos:
+            continue
+
+        try:
+            xref_to_smask = {img[0]: img[1] for img in page.get_images(full=True)}
+        except Exception:
+            xref_to_smask = {}
+
+        words = page.get_text("words")
+
+        page_items = []
+        ocr_cache = {}
+
+        for info in img_infos:
+            xref = info["xref"]
+            w_px = info["width"]
+            h_px = info["height"]
+            bbox = info["bbox"]
+
+            # Only small inline images
+            if h_px > 60 or w_px < 5:
+                continue
+
+            smask = xref_to_smask.get(xref, 0)
+            if smask <= 0:
+                continue
+
+            if xref not in ocr_cache:
+                try:
+                    mask_data = doc.extract_image(smask)
+                    pil_mask = PILImage.open(io.BytesIO(mask_data["image"]))
+                    ocr_cache[xref] = _ocr_image(pil_mask, inline=True, use_gpu=use_gpu)
+                except Exception:
+                    ocr_cache[xref] = ""
+
+            ocr_text = ocr_cache[xref]
+            if not ocr_text:
+                continue
+
+            x0, y0, x1, y1 = bbox
+            y_mid = (y0 + y1) / 2
+            tol = (y1 - y0) * 0.8
+            line_words = sorted(
+                [w for w in words if abs((w[1] + w[3]) / 2 - y_mid) < tol],
+                key=lambda w: w[0]
+            )
+            before = [w[4] for w in line_words if w[2] <= x0 + 2]
+            if not before:
+                continue
+
+            anchor = " ".join(before[-2:])
+            page_items.append((y_mid, x0, anchor, ocr_text))
+
+        page_items.sort(key=lambda t: (t[0], t[1]))
+        injections.extend((a, o) for _, _, a, o in page_items)
+
+    doc.close()
+
+    count = 0
+    search_start = 0
+
+    for anchor, ocr_text in injections:
+        idx = md_text.find(anchor, search_start)
+        if idx == -1:
+            idx = md_text.find(anchor, 0)
+        if idx == -1:
+            continue
+
+        insert_at = idx + len(anchor)
+        snippet = f"`{ocr_text}`"
+        md_text = md_text[:insert_at] + snippet + md_text[insert_at:]
+        search_start = insert_at + len(snippet)
+        count += 1
+
+    return md_text, count
+
+
