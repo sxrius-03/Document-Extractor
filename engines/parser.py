@@ -241,7 +241,6 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         if is_pdf:
             import pypdfium2 as pdfium
             import gc
-            import torch
             
             pdf_doc = pdfium.PdfDocument(file_path)
             total_pages = len(pdf_doc)
@@ -273,8 +272,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     markdown_chunks.append(chunk_md)
                     
                     gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
+                    if check_torch():
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
                 extracted_markdown = "\n\n".join(markdown_chunks)
             else:
                 result = converter.convert(file_path)
