@@ -233,7 +233,7 @@ def _ocr_block_tesseract(pil_img) -> str:
 # ──────────────────────────────────────────────
 # IMAGES / FIGURES EXTRACTION & INJECTION (IMG-01, IMG-04)
 # ──────────────────────────────────────────────
-def extract_images_with_ocr(doc, img_subdir: str, safe_name: str, start_index: int = 1, use_gpu: bool = True) -> tuple:
+def extract_images_with_ocr(doc, img_subdir: str, safe_name: str, start_index: int = 1, use_gpu: bool = True, rel_img_dir: str = None) -> tuple:
     """
     Process all pictures in the document (including small inline formulas)
     to align with the <!-- image --> placeholders in Docling's markdown output.
@@ -266,7 +266,10 @@ def extract_images_with_ocr(doc, img_subdir: str, safe_name: str, start_index: i
             img_filename = f"p{page}_fig{fig_idx}.{ext}"
             img_ref.pil_image.save(os.path.join(img_subdir, img_filename))
             figure_count += 1
-            img_rel = f"_imagens/{safe_name}/{img_filename}"
+            if rel_img_dir:
+                img_rel = f"{rel_img_dir}/{img_filename}"
+            else:
+                img_rel = f"_imagens/{safe_name}/{img_filename}"
         else:
             img_rel = None
 

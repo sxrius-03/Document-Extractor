@@ -113,6 +113,7 @@ def parse_document(file_path):
     # Resolve physical device
     resolved_device = "cpu"
     warning = None
+    warnings_list = []
     
     if device_setting == "gpu" or device_setting == "cuda":
         if cuda_available:
@@ -120,6 +121,7 @@ def parse_document(file_path):
         else:
             resolved_device = "cpu"
             warning = "Requested GPU processing, but NVIDIA CUDA is not available on this system. Fell back to CPU."
+            warnings_list.append(warning)
     elif device_setting == "auto":
         resolved_device = "cuda" if cuda_available else "cpu"
     else:
@@ -157,11 +159,13 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
    pip install docling
    ```
 """
+        sim_warnings = warnings_list + ["Docling is not installed. Running in simulation mode."]
         return {
             "success": True,
             "text": mock_markdown,
             "device_used": resolved_device,
-            "warning": warning or "Docling is not installed. Running in simulation mode."
+            "warning": warning or "Docling is not installed. Running in simulation mode.",
+            "warnings": sim_warnings
         }
         
     try:
@@ -170,6 +174,48 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         from docling.datamodel.base_models import InputFormat
         from docling.datamodel.pipeline_options import PdfPipelineOptions
         
+        # Shared utilities and sanitization
+        from engines.utils import (
+            sanitize_filename,
+            extract_images_with_ocr,
+            inject_ocr_into_markdown,
+            _inject_inline_fitz_ocr,
+            clean_markdown,
+            _pytesseract_ok,
+            get_easyocr_reader
+        )
+        
+        # Path configuration resolution
+        md_path_dir = config.get("md_path", "")
+        img_path_dir = config.get("img_path", "")
+        
+        if not md_path_dir:
+            md_path_dir = os.path.dirname(file_path)
+        else:
+            md_path_dir = os.path.abspath(md_path_dir)
+            
+        if not img_path_dir:
+            img_path_dir = os.path.join(md_path_dir, "_imagens")
+        else:
+            img_path_dir = os.path.abspath(img_path_dir)
+            
+        safe_name = sanitize_filename(os.path.basename(file_path))
+        img_subdir = os.path.join(img_path_dir, f"{safe_name}_extracted")
+        
+        # Compute portable relative Markdown link directory
+        rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
+        
+        # Collect OCR and package warnings
+        if not _pytesseract_ok:
+            warnings_list.append("Tesseract OCR is not installed or not found at the configured path. Image OCR text generation was bypassed.")
+        
+        try:
+            easyocr_reader = get_easyocr_reader(use_gpu=(resolved_device == "cuda"))
+            if easyocr_reader is None:
+                warnings_list.append("EasyOCR is not installed or could not be initialized. Inline OCR text generation was bypassed.")
+        except Exception as e:
+            warnings_list.append(f"EasyOCR initialization warning: {e}")
+            
         acc_device = AcceleratorDevice.CUDA if resolved_device == "cuda" else AcceleratorDevice.CPU
         
         num_threads = config.get("num_threads", 4)
@@ -179,6 +225,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         pipeline_opts.layout_batch_size = 1
         pipeline_opts.table_batch_size = 1
         pipeline_opts.ocr_batch_size = 1
+        pipeline_opts.do_table_structure = True
+        pipeline_opts.do_ocr = False
+        pipeline_opts.generate_picture_images = True
+        pipeline_opts.images_scale = 2.0
         
         converter = DocumentConverter(
             format_options={
@@ -201,26 +251,62 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             if total_pages > 20:
                 chunk_size = 20
                 markdown_chunks = []
+                running_figure_index = 1
                 for start in range(1, total_pages + 1, chunk_size):
                     end = min(start + chunk_size - 1, total_pages)
                     chunk_res = converter.convert(file_path, page_range=(start, end))
-                    markdown_chunks.append(chunk_res.document.export_to_markdown())
+                    doc_chunk = chunk_res.document
+                    
+                    # Extract crops & OCR for this chunk
+                    fig_count, ocr_results = extract_images_with_ocr(
+                        doc=doc_chunk,
+                        img_subdir=img_subdir,
+                        safe_name=safe_name,
+                        start_index=running_figure_index,
+                        use_gpu=(resolved_device == "cuda"),
+                        rel_img_dir=rel_img_dir
+                    )
+                    running_figure_index += fig_count
+                    
+                    chunk_md = doc_chunk.export_to_markdown()
+                    chunk_md = inject_ocr_into_markdown(chunk_md, ocr_results)
+                    markdown_chunks.append(chunk_md)
+                    
                     gc.collect()
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                 extracted_markdown = "\n\n".join(markdown_chunks)
             else:
                 result = converter.convert(file_path)
-                extracted_markdown = result.document.export_to_markdown()
+                doc = result.document
+                
+                # Extract crops & OCR
+                fig_count, ocr_results = extract_images_with_ocr(
+                    doc=doc,
+                    img_subdir=img_subdir,
+                    safe_name=safe_name,
+                    start_index=1,
+                    use_gpu=(resolved_device == "cuda"),
+                    rel_img_dir=rel_img_dir
+                )
+                
+                extracted_markdown = doc.export_to_markdown()
+                extracted_markdown = inject_ocr_into_markdown(extracted_markdown, ocr_results)
+                
+            # Post-processing: PyMuPDF fallback for inline glyphs and standard cleaning
+            extracted_markdown, _ = _inject_inline_fitz_ocr(extracted_markdown, file_path, use_gpu=(resolved_device == "cuda"))
+            extracted_markdown = clean_markdown(extracted_markdown)
         else:
             result = converter.convert(file_path)
             extracted_markdown = result.document.export_to_markdown()
+            extracted_markdown = clean_markdown(extracted_markdown)
         
         return {
             "success": True,
             "text": extracted_markdown,
             "device_used": resolved_device,
-            "warning": warning
+            "warning": warning,
+            "warnings": warnings_list
         }
     except RuntimeError as e:
         err_str = str(e)
@@ -228,18 +314,21 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             return {
                 "success": False,
                 "error": "Sua placa de vídeo foi detectada, mas não é compatível com a versão do PyTorch instalada (no kernel image is available). Por favor, abra a janela de 'Configuration' no topo e mude a aceleração de hardware para 'CPU'.",
-                "device_used": resolved_device
+                "device_used": resolved_device,
+                "warnings": warnings_list + [err_str]
             }
         return {
             "success": False,
             "error": err_str,
-            "device_used": resolved_device
+            "device_used": resolved_device,
+            "warnings": warnings_list + [err_str]
         }
     except Exception as e:
         return {
             "success": False,
             "error": str(e),
-            "device_used": resolved_device
+            "device_used": resolved_device,
+            "warnings": warnings_list + [str(e)]
         }
 
 def parser_worker(file_path, queue):
