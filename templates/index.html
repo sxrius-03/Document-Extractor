@@ -144,56 +144,78 @@
 
   </div>
 
-  <!-- Global Config Modal -->
+  <!-- Global Config Modal — Design 1: Sidebar Nav -->
   <div class="modal-overlay" id="config-modal-overlay">
-    <div class="modal" id="config-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-header">
-        <h2 id="modal-title">Global Pipeline Settings</h2>
-        <button class="close-btn" id="close-config-btn" aria-label="Close modal">&times;</button>
-      </div>
+    <div class="modal cfg-modal" id="config-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 
-      <div class="modal-body">
-        
-        <!-- Hardware acceleration option -->
-        <div class="form-group">
-          <label class="form-label">Hardware Acceleration Device</label>
-          <div class="device-selector">
-            
-            <div class="device-option" data-device="auto" id="opt-auto">
-              <input type="radio" name="device" value="auto" id="rad-auto">
-              <div class="device-option-label">AUTO</div>
-              <div class="device-option-desc">Auto-detect best hardware</div>
-            </div>
+      <!-- Sidebar navigation -->
+      <nav class="cfg-sidebar">
+        <div class="cfg-sidebar-title">Settings</div>
+        <button class="cfg-nav-item active" data-section="hardware" id="nav-hardware">
+          <i data-lucide="cpu"></i>
+          Hardware
+        </button>
+        <button class="cfg-nav-item" data-section="output" id="nav-output">
+          <i data-lucide="folder-open"></i>
+          Output
+        </button>
+        <button class="cfg-nav-item" data-section="engine" id="nav-engine">
+          <i data-lucide="settings-2"></i>
+          Engine
+        </button>
+      </nav>
 
-            <div class="device-option" data-device="cpu" id="opt-cpu">
-              <input type="radio" name="device" value="cpu" id="rad-cpu">
-              <div class="device-option-label">CPU</div>
-              <div class="device-option-desc">Standard thread running</div>
-            </div>
+      <!-- Main content area -->
+      <div class="cfg-content">
 
-            <div class="device-option" data-device="gpu" id="opt-gpu">
-              <input type="radio" name="device" value="gpu" id="rad-gpu">
-              <div class="device-option-label">GPU</div>
-              <div class="device-option-desc">NVIDIA CUDA Speed</div>
-            </div>
-
+        <!-- Header -->
+        <div class="cfg-header">
+          <div>
+            <h2 class="cfg-title" id="modal-title">Hardware Acceleration</h2>
+            <p class="cfg-subtitle">Configure processing device &amp; diagnostics</p>
           </div>
+          <button class="cfg-close-btn" id="close-config-btn" aria-label="Close modal">
+            <i data-lucide="x"></i>
+          </button>
         </div>
 
-        <!-- Hardware & Environment diagnostics -->
-        <div class="form-group">
-          <label class="form-label">System Architecture Diagnostics</label>
-          <div class="diag-container">
-            <div class="diag-row">
-              <span class="diag-name">PyTorch Engine (Torch)</span>
+        <!-- ── Section: Hardware ── -->
+        <div class="cfg-section" id="section-hardware">
+
+          <div class="cfg-section-label">Device Selection</div>
+          <div class="cfg-device-grid">
+            <div class="cfg-device-card" data-device="auto" id="opt-auto">
+              <input type="radio" name="device" value="auto" id="rad-auto">
+              <div class="cfg-device-icon"><i data-lucide="zap"></i></div>
+              <div class="cfg-device-name">AUTO</div>
+              <div class="cfg-device-desc">Best available</div>
+            </div>
+            <div class="cfg-device-card" data-device="cpu" id="opt-cpu">
+              <input type="radio" name="device" value="cpu" id="rad-cpu">
+              <div class="cfg-device-icon"><i data-lucide="cpu"></i></div>
+              <div class="cfg-device-name">CPU</div>
+              <div class="cfg-device-desc">Thread-based</div>
+            </div>
+            <div class="cfg-device-card" data-device="gpu" id="opt-gpu">
+              <input type="radio" name="device" value="gpu" id="rad-gpu">
+              <div class="cfg-device-icon"><i data-lucide="triangle"></i></div>
+              <div class="cfg-device-name">GPU</div>
+              <div class="cfg-device-desc">NVIDIA CUDA</div>
+            </div>
+          </div>
+
+          <div class="cfg-section-label" style="margin-top: 1.5rem;">System Diagnostics</div>
+          <div class="cfg-diag-box">
+            <div class="cfg-diag-row">
+              <span class="cfg-diag-label">PyTorch Engine</span>
               <span class="diag-val" id="diag-torch">Checking...</span>
             </div>
-            <div class="diag-row">
-              <span class="diag-name">NVIDIA CUDA Availability</span>
+            <div class="cfg-diag-row">
+              <span class="cfg-diag-label">NVIDIA CUDA</span>
               <span class="diag-val" id="diag-cuda">Checking...</span>
             </div>
-            <div class="diag-row">
-              <span class="diag-name">Docling Parser Framework</span>
+            <div class="cfg-diag-row">
+              <span class="cfg-diag-label">Docling Parser</span>
               <span class="diag-val" id="diag-docling">Checking...</span>
             </div>
             <div class="gpu-detect-box" id="gpu-detect-row" style="display: none;">
@@ -205,37 +227,68 @@
               <code id="cuda-error-msg" style="font-size: 0.72rem; color: var(--text-secondary); word-break: break-all; white-space: pre-wrap;"></code>
             </div>
           </div>
+
         </div>
 
-        <div class="form-group" style="margin-top: 1rem;">
-          <label class="form-label" for="config-threads">
-            CPU Threads (Docling Pipeline)
-            <span id="thread-count-display" style="float: right; font-weight: bold;">4</span>
-          </label>
-          <input type="range" id="config-threads" class="form-input" min="1" max="16" value="4" style="width: 100%;">
-          <div id="mem-cost-hint" style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
-            Estimated <span id="mem-cost-label">RAM</span> cost: <strong id="ram-cost-display">~6.0 GB</strong>
-            <span id="mem-cost-desc">(1.5 GB per thread)</span>
+        <!-- ── Section: Output ── -->
+        <div class="cfg-section" id="section-output" style="display: none;">
+
+          <div class="cfg-section-label">Output Folder</div>
+          <p class="cfg-hint-text">
+            Defina a pasta principal de saída. Os arquivos Markdown serão salvos diretamente nela; as imagens extraídas irão automaticamente para a subpasta <code class="cfg-code">_imagens/</code>.
+          </p>
+
+          <div class="cfg-path-row">
+            <div class="cfg-path-icon"><i data-lucide="file-text"></i></div>
+            <input
+              type="text"
+              id="config-md-path"
+              class="cfg-path-input"
+              placeholder="Ex: C:\Documentos\Extrações"
+              readonly
+            >
+            <button class="cfg-path-btn" id="select-md-btn" title="Selecionar pasta">
+              <i data-lucide="folder-search"></i>
+            </button>
           </div>
+
+          <!-- Hidden img_path — always derived as empty so backend uses _imagens subfolder -->
+          <input type="hidden" id="config-img-path" value="">
+
+          <div class="cfg-auto-folder-badge">
+            <i data-lucide="image" style="width:13px;height:13px;"></i>
+            Imagens → <code class="cfg-code" id="cfg-img-path-preview">pasta_principal/_imagens/</code>
+          </div>
+
         </div>
 
-        <div class="form-group" style="margin-top: 1rem;">
-          <label class="form-label">Output Paths</label>
-          <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
-            <input type="text" id="config-md-path" class="form-input" style="flex: 1; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-light); color: var(--text-main);" placeholder="Markdown Output Path">
-            <button class="btn btn-ghost" id="select-md-btn" style="padding: 0.5rem;" title="Select Folder"><i data-lucide="folder"></i></button>
+        <!-- ── Section: Engine ── -->
+        <div class="cfg-section" id="section-engine" style="display: none;">
+
+          <div class="cfg-section-label">CPU Threads (Docling Pipeline)</div>
+          <div class="cfg-thread-wrap">
+            <div class="cfg-thread-header">
+              <span class="cfg-thread-label">Parallel threads</span>
+              <span class="cfg-thread-val" id="thread-count-display">4</span>
+            </div>
+            <input type="range" id="config-threads" class="cfg-slider" min="1" max="16" value="4">
+            <div class="cfg-mem-hint" id="mem-cost-hint">
+              Estimated <span id="mem-cost-label">RAM</span> cost:
+              <strong id="ram-cost-display">~6.0 GB</strong>
+              <span id="mem-cost-desc">(1.5 GB per thread)</span>
+            </div>
           </div>
-          <div style="display: flex; gap: 0.5rem;">
-            <input type="text" id="config-img-path" class="form-input" style="flex: 1; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-light); color: var(--text-main);" placeholder="Images Output Path">
-            <button class="btn btn-ghost" id="select-img-btn" style="padding: 0.5rem;" title="Select Folder"><i data-lucide="folder"></i></button>
-          </div>
+
         </div>
 
-        <!-- Save button -->
-        <button class="btn btn-primary" id="save-config-btn" style="width: 100%; justify-content: center; margin-top: 1rem;">
-          <i data-lucide="check"></i>
-          <span>Save Changes</span>
-        </button>
+        <!-- Footer actions -->
+        <div class="cfg-footer">
+          <button class="cfg-btn-cancel" id="cancel-config-btn">Cancel</button>
+          <button class="cfg-btn-save" id="save-config-btn">
+            <i data-lucide="check"></i>
+            Save Changes
+          </button>
+        </div>
 
       </div>
     </div>

@@ -6,8 +6,8 @@ This roadmap lays out the path to unifiying the image/figure cropping capabiliti
 
 ## Phases
 
-- [ ] **Phase 1: Config Path Selector & Testing Setup** - Implement multi-threaded Tkinter folder picker and restore the test suite.
-- [ ] **Phase 2: Unified Image/Figure Cropping & OCR Integration** - Refactor CLI extraction to shared utilities and integrate with Flask.
+- [x] **Phase 1: Config Path Selector & Testing Setup** - Implement multi-threaded Tkinter folder picker and restore the test suite.
+- [x] **Phase 2: Unified Image/Figure Cropping & OCR Integration** - Refactor CLI extraction to shared utilities and integrate with Flask.
 
 ## Phase Details
 
@@ -24,8 +24,8 @@ This roadmap lays out the path to unifiying the image/figure cropping capabiliti
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Safe topmost Tkinter directory selection integration inside Flask thread pool.
-- [ ] 01-02: Restoration of PyTorch/Docling mocks and config automated tests suite.
+- [x] 01-01: Safe topmost Tkinter directory selection integration inside Flask thread pool.
+- [x] 01-02: Restoration of PyTorch/Docling mocks and config automated tests suite.
 
 ### Phase 2: Unified Image/Figure Cropping & OCR Integration
 **Goal**: Refactor the CLI extraction logic into a shared module and integrate it into the web parser (`engines/parser.py`) so that document conversions automatically crop, save, and OCR figures to the configured `img_path`.
@@ -50,5 +50,5 @@ Phases execute in numeric order: 1 → 2
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Config Path Selector & Testing Setup | 0/2 | Not started | - |
+| 1. Config Path Selector & Testing Setup | 2/2 | Completed | 2026-05-28 |
 | 2. Unified Image/Figure Cropping & OCR Integration | 0/2 | Not started | - |

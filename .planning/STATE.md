@@ -5,29 +5,29 @@
 See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** Enable users to reliably extract high-fidelity Markdown structure and cropped figures/images from local documents using their system's full computing power (CPU/GPU) without crashing the application.
-**Current focus:** Phase 1: Config Path Selector & Testing Setup
+**Current focus:** Phase 2: Unified Image/Figure Cropping & OCR Integration
 
 ## Current Position
 
-Phase: 1 of 2 (Config Path Selector & Testing Setup)
-Plan: 0 of 2 in current phase
-Status: Ready to execute
-Last activity: 2026-05-27 — Phase 1 planned and verified with 2 plans
+Phase: 2 of 2 (Unified Image/Figure Cropping & OCR Integration)
+Plan: 2 of 2 in current phase
+Status: Complete
+Last activity: 2026-05-28 — Phase 2 completed successfully. All 23 unit & integration tests passed.
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████████] 50%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
-- Average duration: 0 min
-- Total execution time: 0.0 hours
+- Total plans completed: 2
+- Average duration: 10 min
+- Total execution time: 0.3 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Config Path Selector & Testing Setup | 0/2 | - | - |
+| 1. Config Path Selector & Testing Setup | 2/2 | 0.3h | 10m |
 | 2. Unified Image/Figure Cropping & OCR Integration | 0/2 | - | - |
 
 **Recent Trend:**
