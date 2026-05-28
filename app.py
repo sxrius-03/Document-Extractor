@@ -40,31 +40,135 @@ def save_config(config_data):
 def index():
     return render_template("index.html")
 
-@app.route("/api/select-input-files", methods=["GET"])
-def select_input_files():
+def _tk_file_picker_worker(queue_channel):
+    """Worker target for selecting files inside a dedicated child process."""
     import tkinter as tk
     from tkinter import filedialog
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes('-topmost', True)
-    file_paths = filedialog.askopenfilenames(
-        title="Select Documents",
-        filetypes=[("Documents", "*.pdf *.docx *.pptx"), ("All Files", "*.*")]
-    )
-    root.destroy()
-    return jsonify({"success": True, "paths": list(file_paths)})
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes('-topmost', True)
+        root.lift()
+        root.focus_force()
+        file_paths = filedialog.askopenfilenames(
+            title="Select Documents",
+            filetypes=[("Documents", "*.pdf *.docx *.pptx"), ("All Files", "*.*")]
+        )
+        root.destroy()
+        queue_channel.put({"success": True, "paths": list(file_paths)})
+    except Exception as e:
+        queue_channel.put({"success": False, "error": str(e)})
+
+def execute_native_file_picker():
+    """Executes the file picker worker inside an isolated process."""
+    q = multiprocessing.Queue()
+    process = multiprocessing.Process(target=_tk_file_picker_worker, args=(q,))
+    process.start()
+    try:
+        result = q.get(timeout=300)
+    except pyqueue.Empty:
+        result = {"success": False, "error": "File selection interaction timed out."}
+        if process.is_alive():
+            process.terminate()
+    finally:
+        process.join()
+    return result
+
+def _tk_folder_picker_worker(queue_channel):
+    """Worker target executing inside a dedicated child process."""
+    import tkinter as tk
+    from tkinter import filedialog
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        # Windows-specific topmost styling & focus injection
+        root.attributes('-topmost', True)
+        root.lift()
+        root.focus_force()
+        
+        # Open directory dialog
+        selected_path = filedialog.askdirectory(title="Select Extracted Output Directory")
+        root.destroy()
+        
+        # Push resulting path back to queue
+        queue_channel.put({"success": True, "path": selected_path})
+    except Exception as e:
+        queue_channel.put({"success": False, "error": str(e)})
+
+def execute_native_folder_picker():
+    """
+    Executes the folder picker worker inside an isolated process.
+    Guarantees thread-safe UI execution without blocking the Flask main loop.
+    """
+    q = multiprocessing.Queue()
+    process = multiprocessing.Process(target=_tk_folder_picker_worker, args=(q,))
+    process.start()
+    
+    try:
+        # 300 second (5 min) user interaction timeout to prevent orphaned processes
+        result = q.get(timeout=300)
+    except pyqueue.Empty:
+        result = {"success": False, "error": "Folder selection interaction timed out."}
+        if process.is_alive():
+            process.terminate()
+    finally:
+        process.join()
+        
+    return result
+
+def check_directory_write_permissions(directory_path: str) -> tuple[bool, str | None]:
+    """
+    Actively probes write access in a Windows directory by attempting an atomic write-and-delete.
+    Returns (True, None) if successful, or (False, error_reason) on failure.
+    """
+    if not directory_path:
+        return False, "Target path is empty."
+        
+    if not os.path.isdir(directory_path):
+        return False, "The specified path does not exist or is not a valid directory."
+        
+    # Generate unique hidden test file to avoid locks or collisions
+    probe_filename = f".extract_test_write_{uuid.uuid4().hex}"
+    probe_filepath = os.path.join(directory_path, probe_filename)
+    
+    try:
+        # 1. Attempt File Write
+        with open(probe_filepath, "w", encoding="utf-8") as test_file:
+            test_file.write("document_extractor_write_probe")
+            
+        # 2. Attempt File Clean-up
+        os.remove(probe_filepath)
+        return True, None
+        
+    except PermissionError:
+        return False, f"Permission Denied: Write access is restricted for directory '{directory_path}'."
+    except FileNotFoundError:
+        return False, f"Path not found: Target path '{directory_path}' is invalid."
+    except OSError as e:
+        return False, f"Storage access error: Unable to read/write on drive. OS Error: {e.strerror}"
+
+@app.route("/api/select-input-files", methods=["GET"])
+def select_input_files():
+    res = execute_native_file_picker()
+    if not res.get("success"):
+        return jsonify({"success": False, "error": res.get("error", "Failed to select files")}), 400
+    return jsonify({"success": True, "paths": res.get("paths", [])})
 
 @app.route("/api/select-folder", methods=["GET"])
 def select_folder():
-    import tkinter as tk
-    from tkinter import filedialog
-    # Create root window and hide it
-    root = tk.Tk()
-    root.withdraw()
-    # Bring dialog to front
-    root.attributes('-topmost', True)
-    folder_path = filedialog.askdirectory()
-    root.destroy()
+    res = execute_native_folder_picker()
+    if not res.get("success"):
+        return jsonify({"success": False, "error": res.get("error", "Failed to select folder")}), 400
+    
+    folder_path = res.get("path")
+    if not folder_path:
+        # Cancelled by user
+        return jsonify({"success": True, "path": ""})
+        
+    is_writable, error_msg = check_directory_write_permissions(folder_path)
+    if not is_writable:
+        return jsonify({"success": False, "error": error_msg}), 400
+        
     return jsonify({"success": True, "path": folder_path})
 
 @app.route("/api/config", methods=["GET", "POST"])
@@ -169,6 +273,14 @@ def async_parse_task(task_id, file_path):
             
         if res.get("success"):
             TASKS[task_id]["logs"].append(f"[{time.strftime('%H:%M:%S')}] Engine returned success.")
+            
+            # Stream warnings into task log streams
+            warnings = res.get("warnings", [])
+            if res.get("warning") and res.get("warning") not in warnings:
+                warnings = [res.get("warning")] + warnings
+            for w in warnings:
+                TASKS[task_id]["logs"].append(f"[{time.strftime('%H:%M:%S')}] WARNING: {w}")
+                
             TASKS[task_id]["logs"].append(f"[{time.strftime('%H:%M:%S')}] Markdown conversion completed. Length: {len(res['text'])} chars.")
             
             # Save to disk
@@ -195,6 +307,12 @@ def async_parse_task(task_id, file_path):
             }
         else:
             TASKS[task_id]["logs"].append(f"[{time.strftime('%H:%M:%S')}] Engine returned failure: {res.get('error')}")
+            
+            # Stream warnings into task log streams
+            warnings = res.get("warnings", [])
+            for w in warnings:
+                TASKS[task_id]["logs"].append(f"[{time.strftime('%H:%M:%S')}] WARNING: {w}")
+                
             TASKS[task_id] = {
                 "status": "failed",
                 "progress": 100,

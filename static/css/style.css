@@ -587,13 +587,13 @@ header {
   color: var(--text-secondary);
 }
 
-/* Config Modal */
+/* ── Config Modal — Design 1: Sidebar Nav ── */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(2, 6, 23, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -608,35 +608,450 @@ header {
   pointer-events: all;
 }
 
-.modal {
-  width: 550px;
-  background: #0b1329;
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: var(--radius-lg);
-  padding: 2rem;
-  position: relative;
-  box-shadow: 0 10px 50px rgba(0, 0, 0, 0.6);
-  transform: scale(0.95);
+/* Outer shell — two-column flex */
+.cfg-modal {
+  width: 680px;
+  max-width: calc(100vw - 2rem);
+  background: #07090f;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 20px;
+  display: flex;
+  overflow: hidden;
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(99, 102, 241, 0.08);
+  min-height: 480px;
+  transform: scale(0.96) translateY(8px);
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.modal-overlay.active .modal {
-  transform: scale(1);
+.modal-overlay.active .cfg-modal {
+  transform: scale(1) translateY(0);
 }
 
-.modal-header {
+/* Sidebar */
+.cfg-sidebar {
+  width: 152px;
+  background: #0a0d17;
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 1.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  flex-shrink: 0;
+}
+
+.cfg-sidebar-title {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #2d3a55;
+  padding: 0 0.5rem;
+  margin-bottom: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.cfg-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #4b5563;
+  background: transparent;
+  border: 1px solid transparent;
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-body);
+}
+
+.cfg-nav-item svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.cfg-nav-item:hover {
+  background: rgba(255, 255, 255, 0.03);
+  color: #64748b;
+}
+
+.cfg-nav-item.active {
+  background: rgba(99, 102, 241, 0.12);
+  border-color: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+
+/* Content pane */
+.cfg-content {
+  flex: 1;
+  padding: 1.75rem;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+/* Content header */
+.cfg-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.75rem;
+}
+
+.cfg-title {
+  font-family: var(--font-header);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cfg-subtitle {
+  font-size: 0.75rem;
+  color: #475569;
+  margin-top: 0.2rem;
+}
+
+.cfg-close-btn {
+  width: 28px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #4b5563;
+  transition: var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.cfg-close-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.07); }
+.cfg-close-btn svg { width: 14px; height: 14px; }
+
+/* Section containers */
+.cfg-section { flex: 1; }
+
+/* Section labels */
+.cfg-section-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #2d3a55;
+  margin-bottom: 0.75rem;
+}
+
+/* Device grid */
+.cfg-device-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.cfg-device-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 0.85rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.cfg-device-card input[type="radio"] { display: none; }
+
+.cfg-device-card:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.cfg-device-card.selected {
+  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.cfg-device-card.selected[data-device="gpu"] {
+  background: rgba(6, 182, 212, 0.08);
+  border-color: rgba(6, 182, 212, 0.3);
+}
+
+.cfg-device-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b5563;
+  transition: all 0.2s ease;
+}
+
+.cfg-device-icon svg { width: 15px; height: 15px; }
+
+.cfg-device-card.selected .cfg-device-icon {
+  background: rgba(99, 102, 241, 0.15);
+  border-color: rgba(99, 102, 241, 0.25);
+  color: #818cf8;
+}
+
+.cfg-device-card.selected[data-device="gpu"] .cfg-device-icon {
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(6, 182, 212, 0.25);
+  color: #67e8f9;
+}
+
+.cfg-device-name {
+  font-family: var(--font-header);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #4b5563;
+  transition: color 0.2s ease;
+}
+
+.cfg-device-card.selected .cfg-device-name { color: #a5b4fc; }
+.cfg-device-card.selected[data-device="gpu"] .cfg-device-name { color: #67e8f9; }
+
+.cfg-device-desc {
+  font-size: 0.6rem;
+  color: #2d3a55;
+  text-align: center;
+}
+
+/* Diagnostics box */
+.cfg-diag-box {
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.cfg-diag-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1.5rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  font-size: 0.8rem;
 }
 
-.modal-header h2 {
-  font-family: var(--font-header);
-  font-size: 1.35rem;
+.cfg-diag-row:last-child { border-bottom: none; }
+
+.cfg-diag-label { color: #475569; }
+
+/* Output section */
+.cfg-hint-text {
+  font-size: 0.8rem;
+  color: #475569;
+  margin-bottom: 1rem;
+  line-height: 1.6;
+}
+
+.cfg-code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-accent);
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+}
+
+.cfg-path-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  transition: border-color 0.2s ease;
+}
+
+.cfg-path-row:focus-within {
+  border-color: rgba(99, 102, 241, 0.3);
+}
+
+.cfg-path-icon {
+  color: #334155;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.cfg-path-icon svg { width: 15px; height: 15px; }
+
+.cfg-path-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  min-width: 0;
+}
+
+.cfg-path-input::placeholder { color: #2d3a55; }
+
+.cfg-path-btn {
+  background: transparent;
+  border: none;
+  color: #4b5563;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0.15rem;
+  transition: color 0.15s ease;
+  flex-shrink: 0;
+}
+.cfg-path-btn:hover { color: var(--color-primary); }
+.cfg-path-btn svg { width: 15px; height: 15px; }
+
+.cfg-auto-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  background: rgba(6, 182, 212, 0.06);
+  border: 1px solid rgba(6, 182, 212, 0.15);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+/* Engine / threads */
+.cfg-thread-wrap {
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  padding: 1rem;
+}
+
+.cfg-thread-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.cfg-thread-label { font-size: 0.8rem; color: #64748b; }
+
+.cfg-thread-val {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
   font-weight: 600;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  padding: 0.1rem 0.5rem;
+  border-radius: 5px;
 }
 
+.cfg-slider {
+  width: 100%;
+  -webkit-appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+  cursor: pointer;
+}
+
+.cfg-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  cursor: pointer;
+  box-shadow: 0 0 8px rgba(99, 102, 241, 0.6);
+  transition: box-shadow 0.2s ease;
+}
+
+.cfg-slider::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 14px rgba(99, 102, 241, 0.8);
+}
+
+.cfg-mem-hint {
+  font-size: 0.76rem;
+  color: #475569;
+  margin-top: 0.6rem;
+}
+
+/* Footer */
+.cfg-footer {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+.cfg-btn-save {
+  flex: 1;
+  background: linear-gradient(135deg, var(--color-primary), #4f46e5);
+  border: none;
+  border-radius: 10px;
+  padding: 0.75rem;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  box-shadow: 0 4px 18px rgba(99, 102, 241, 0.3);
+  transition: box-shadow 0.2s ease, transform 0.15s ease;
+  font-family: var(--font-body);
+}
+
+.cfg-btn-save:hover {
+  box-shadow: 0 6px 24px rgba(99, 102, 241, 0.45);
+  transform: translateY(-1px);
+}
+
+.cfg-btn-save:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.cfg-btn-save svg { width: 15px; height: 15px; }
+
+.cfg-btn-cancel {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 0.75rem 1.25rem;
+  color: #64748b;
+  font-size: 0.85rem;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: var(--transition-fast);
+}
+
+.cfg-btn-cancel:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #94a3b8;
+}
+
+/* Legacy close-btn kept for safety */
 .close-btn {
   background: transparent;
   border: none;
@@ -645,10 +1060,7 @@ header {
   cursor: pointer;
   transition: var(--transition-fast);
 }
-
-.close-btn:hover {
-  color: var(--text-primary);
-}
+.close-btn:hover { color: var(--text-primary); }
 
 .form-group {
   margin-bottom: 1.75rem;

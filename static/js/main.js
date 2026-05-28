@@ -24,6 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeConfigBtn = document.getElementById("close-config-btn");
   const configModalOverlay = document.getElementById("config-modal-overlay");
   const saveConfigBtn = document.getElementById("save-config-btn");
+  const cancelConfigBtn = document.getElementById("cancel-config-btn");
   
   const pendingFilesContainer = document.getElementById("pending-files-container");
   const pendingFilesList = document.getElementById("pending-files-list");
@@ -32,10 +33,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const terminalOutput = document.getElementById("terminal-output");
   const cancelExtractionBtn = document.getElementById("cancel-extraction-btn");
   
-  const radAuto = document.getElementById("rad-auto");
-  const radCpu = document.getElementById("rad-cpu");
-  const radGpu = document.getElementById("rad-gpu");
-  const deviceOptions = document.querySelectorAll(".device-option");
+  // New cfg-modal device cards
+  const deviceCards = document.querySelectorAll(".cfg-device-card");
   
   const diagTorch = document.getElementById("diag-torch");
   const diagCuda = document.getElementById("diag-cuda");
@@ -50,6 +49,37 @@ document.addEventListener("DOMContentLoaded", () => {
   const toastText = document.getElementById("toast-text");
   const toastIcon = document.getElementById("toast-icon");
 
+  // ── Sidebar tab navigation ──
+  const SECTION_META = {
+    hardware: { title: "Hardware Acceleration",  subtitle: "Configure processing device & diagnostics" },
+    output:   { title: "Output Folder",           subtitle: "Where markdown & images are saved" },
+    engine:   { title: "Engine Settings",         subtitle: "CPU thread allocation & memory" }
+  };
+
+  function switchCfgSection(sectionId) {
+    // Update nav items
+    document.querySelectorAll(".cfg-nav-item").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.section === sectionId);
+    });
+    // Show/hide sections
+    ["hardware", "output", "engine"].forEach(id => {
+      const el = document.getElementById(`section-${id}`);
+      if (el) el.style.display = (id === sectionId) ? "" : "none";
+    });
+    // Update header
+    const meta = SECTION_META[sectionId];
+    if (meta) {
+      const titleEl = document.getElementById("modal-title");
+      const subEl = document.querySelector(".cfg-subtitle");
+      if (titleEl) titleEl.textContent = meta.title;
+      if (subEl)   subEl.textContent   = meta.subtitle;
+    }
+  }
+
+  document.querySelectorAll(".cfg-nav-item").forEach(btn => {
+    btn.addEventListener("click", () => switchCfgSection(btn.dataset.section));
+  });
+
   // Load Initial Configurations
   fetchConfig();
 
@@ -58,11 +88,28 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const response = await fetch("/api/select-folder");
       const data = await response.json();
-      if (data.success && data.path) {
+      if (!response.ok || !data.success) {
+        showToast(data.error || "Failed to validate directory", "danger", "alert-triangle");
+        return;
+      }
+      if (data.path) {
         document.getElementById(inputId).value = data.path;
+        updateImgPathPreview(data.path);
       }
     } catch (err) {
       showToast("Failed to open folder selector", "danger", "alert-circle");
+    }
+  }
+
+  function updateImgPathPreview(mdPath) {
+    const previewEl = document.getElementById("cfg-img-path-preview");
+    if (!previewEl) return;
+    if (mdPath) {
+      // Show the derived path using OS separator
+      const sep = mdPath.includes("\\") ? "\\" : "/";
+      previewEl.textContent = mdPath + sep + "_imagens" + sep;
+    } else {
+      previewEl.textContent = "pasta_principal/_imagens/";
     }
   }
 
@@ -71,40 +118,40 @@ document.addEventListener("DOMContentLoaded", () => {
     selectFolder("config-md-path");
   });
 
-  document.getElementById("select-img-btn")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    selectFolder("config-img-path");
-  });
-
   // --- Modal Config Management ---
+  function closeModal() {
+    configModalOverlay.classList.remove("active");
+  }
+
   openConfigBtn.addEventListener("click", () => {
-    // Populate form selections based on current state
-    setSelectedDeviceOption(currentConfig.device || "auto");
-    document.getElementById("config-md-path").value = currentConfig.md_path || "";
-    document.getElementById("config-img-path").value = currentConfig.img_path || "";
-    
+    // Reset to Hardware section on open
+    switchCfgSection("hardware");
+    // Populate form values from current config
+    setSelectedDeviceCard(currentConfig.device || "auto");
+    const mdPathInput = document.getElementById("config-md-path");
+    if (mdPathInput) {
+      mdPathInput.value = currentConfig.md_path || "";
+      updateImgPathPreview(currentConfig.md_path || "");
+    }
     const threadsSlider = document.getElementById("config-threads");
     if (threadsSlider) {
       threadsSlider.value = currentConfig.num_threads || 4;
       document.getElementById("thread-count-display").textContent = threadsSlider.value;
     }
     updateMemoryCostHint();
-    
     updateDiagnosticsUI();
     configModalOverlay.classList.add("active");
   });
 
-  closeConfigBtn.addEventListener("click", () => {
-    configModalOverlay.classList.remove("active");
-  });
+  closeConfigBtn.addEventListener("click", closeModal);
+  cancelConfigBtn?.addEventListener("click", closeModal);
 
   // Close modal when clicking on outer backdrop
   configModalOverlay.addEventListener("click", (e) => {
-    if (e.target === configModalOverlay) {
-      configModalOverlay.classList.remove("active");
-    }
+    if (e.target === configModalOverlay) closeModal();
   });
 
+  // Thread slider
   const threadsSlider = document.getElementById("config-threads");
   if (threadsSlider) {
     threadsSlider.addEventListener("input", (e) => {
@@ -113,30 +160,30 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Handle segmented hardware option clicks
-  deviceOptions.forEach(opt => {
-    opt.addEventListener("click", () => {
-      const selectedDevice = opt.getAttribute("data-device");
-      setSelectedDeviceOption(selectedDevice);
+  // Device card clicks
+  deviceCards.forEach(card => {
+    card.addEventListener("click", () => {
+      setSelectedDeviceCard(card.getAttribute("data-device"));
     });
   });
 
-  function setSelectedDeviceOption(device) {
-    deviceOptions.forEach(opt => {
-      opt.classList.remove("selected");
-      const radio = opt.querySelector("input[type='radio']");
+  function setSelectedDeviceCard(device) {
+    deviceCards.forEach(card => {
+      card.classList.remove("selected");
+      const radio = card.querySelector("input[type='radio']");
       if (radio) radio.checked = false;
     });
-
-    const activeOpt = document.getElementById(`opt-${device}`);
-    if (activeOpt) {
-      activeOpt.classList.add("selected");
-      const radio = activeOpt.querySelector("input[type='radio']");
+    const activeCard = document.getElementById(`opt-${device}`);
+    if (activeCard) {
+      activeCard.classList.add("selected");
+      const radio = activeCard.querySelector("input[type='radio']");
       if (radio) radio.checked = true;
     }
-
     updateMemoryCostHint();
   }
+
+  // Legacy alias used by updateMemoryCostHint
+  function setSelectedDeviceOption(device) { setSelectedDeviceCard(device); }
 
   /**
    * Updates the memory cost hint below the thread slider.
@@ -186,13 +233,13 @@ document.addEventListener("DOMContentLoaded", () => {
       saveConfigBtn.innerHTML = `<span>Saving...</span>`;
       
       const mdPath = document.getElementById("config-md-path").value;
-      const imgPath = document.getElementById("config-img-path").value;
+      // img_path is always empty — backend auto-derives <md_path>/_imagens/
       const numThreads = document.getElementById("config-threads") ? document.getElementById("config-threads").value : 4;
       
       const response = await fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device: deviceChoice, md_path: mdPath, img_path: imgPath, num_threads: numThreads })
+        body: JSON.stringify({ device: deviceChoice, md_path: mdPath, img_path: "", num_threads: numThreads })
       });
       
       const data = await response.json();
@@ -202,7 +249,7 @@ document.addEventListener("DOMContentLoaded", () => {
         
         updateGlobalStatusIndicator();
         showToast("Settings updated successfully!", "success", "check");
-        configModalOverlay.classList.remove("active");
+        closeModal();
       } else {
         showToast(data.error || "Failed to update configuration", "danger", "alert-triangle");
       }
@@ -210,7 +257,7 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast("Server communication error occurred", "danger", "wifi-off");
     } finally {
       saveConfigBtn.disabled = false;
-      saveConfigBtn.innerHTML = `<i data-lucide="check"></i><span>Save Changes</span>`;
+      saveConfigBtn.innerHTML = `<i data-lucide="check"></i> Save Changes`;
       lucide.createIcons();
     }
   });
