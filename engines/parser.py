@@ -40,19 +40,92 @@ def load_config():
 
 _CUDA_STATUS_CACHE = None
 
+def _get_physical_gpus():
+    """Query physical GPU details on Windows using WMIC or nvidia-smi as a fallback."""
+    gpus = []
+    
+    # 1. Try nvidia-smi (quick check for NVIDIA GPU and driver)
+    try:
+        import shutil
+        if shutil.which("nvidia-smi"):
+            res = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
+            if res.returncode == 0 and res.stdout.strip():
+                for line in res.stdout.strip().split("\n"):
+                    parts = line.split(",")
+                    if len(parts) >= 2:
+                        name = parts[0].strip()
+                        try:
+                            vram_mb = float(parts[1].strip())
+                            vram_gb = round(vram_mb / 1024.0, 1)
+                        except Exception:
+                            vram_gb = None
+                        gpus.append({"gpu_name": name, "vram_total_gb": vram_gb, "type": "NVIDIA"})
+    except Exception:
+        pass
+
+    if gpus:
+        return gpus
+
+    # 2. Try WMIC fallback (general Windows GPU detection)
+    try:
+        res = subprocess.run(["wmic", "path", "win32_VideoController", "get", "name,AdapterRAM"], capture_output=True, text=True, timeout=3)
+        if res.returncode == 0 and res.stdout.strip():
+            import re
+            lines = res.stdout.strip().split("\n")
+            for line in lines[1:]:
+                line = line.strip()
+                if not line:
+                    continue
+                # Look for memory bytes (typically a long string of digits)
+                ram_match = re.search(r'\b\d{8,}\b', line)
+                ram_bytes = int(ram_match.group(0)) if ram_match else None
+                
+                # The name is the rest of the line
+                name = line
+                if ram_match:
+                    name = name.replace(ram_match.group(0), "").strip()
+                name = " ".join(name.split())
+                
+                # Filter out virtual/basic display drivers
+                if name and "microsoft basic display adapter" not in name.lower() and "citrix" not in name.lower():
+                    vram_gb = round(ram_bytes / (1024**3), 1) if ram_bytes else None
+                    gpus.append({"gpu_name": name, "vram_total_gb": vram_gb, "type": "WMI"})
+    except Exception:
+        pass
+        
+    return gpus
+
 def _probe_cuda_subprocess(timeout=180):
     """Probe CUDA availability in an isolated subprocess with a timeout.
     Returns a dict with cuda_available, gpu_name, vram_total_gb, vram_free_gb, cuda_error.
     Safe against GPU driver hangs (e.g., Blackwell + incompatible PyTorch build)."""
     probe_code = (
-        "import json, torch;"
-        "r={'cuda_available':False,'gpu_name':None,'vram_total_gb':None,'vram_free_gb':None,'cuda_error':None};"
-        "r['cuda_available']=torch.cuda.is_available();"
-        "r['gpu_name']=torch.cuda.get_device_name(0) if r['cuda_available'] else None;"
-        "props=torch.cuda.get_device_properties(0) if r['cuda_available'] else None;"
-        "r['vram_total_gb']=round(props.total_memory/(1024**3),1) if props else None;"
-        "r['vram_free_gb']=round((props.total_memory-torch.cuda.memory_reserved(0))/(1024**3),1) if props else None;"
-        "print(json.dumps(r))"
+        "import json\n"
+        "r = {'cuda_available': False, 'gpu_name': None, 'vram_total_gb': None, 'vram_free_gb': None, 'cuda_error': None}\n"
+        "try:\n"
+        "    import torch\n"
+        "    try:\n"
+        "        r['cuda_available'] = torch.cuda.is_available()\n"
+        "        if r['cuda_available']:\n"
+        "            try:\n"
+        "                r['gpu_name'] = torch.cuda.get_device_name(0)\n"
+        "            except Exception as e:\n"
+        "                r['cuda_error'] = 'Failed to get GPU name: ' + str(e)\n"
+        "            try:\n"
+        "                props = torch.cuda.get_device_properties(0)\n"
+        "                if props:\n"
+        "                    r['vram_total_gb'] = round(props.total_memory / (1024**3), 1)\n"
+        "                    r['vram_free_gb'] = round((props.total_memory - torch.cuda.memory_reserved(0)) / (1024**3), 1)\n"
+        "            except Exception as e:\n"
+        "                if not r['cuda_error']:\n"
+        "                    r['cuda_error'] = 'Failed to get GPU properties: ' + str(e)\n"
+        "                else:\n"
+        "                    r['cuda_error'] += ' | Failed to get properties: ' + str(e)\n"
+        "    except Exception as e:\n"
+        "        r['cuda_error'] = 'CUDA check failed: ' + str(e)\n"
+        "except Exception as e:\n"
+        "    r['cuda_error'] = 'Torch import failed: ' + str(e)\n"
+        "print(json.dumps(r))\n"
     )
     try:
         result = subprocess.run(
@@ -92,6 +165,28 @@ def get_hardware_status(use_cache=False):
         else:
             cuda_result = _probe_cuda_subprocess()
             _CUDA_STATUS_CACHE = cuda_result
+            
+    # Fallback physical GPU check if PyTorch reports CUDA is unavailable or is not installed
+    if not cuda_result["cuda_available"] or not cuda_result["gpu_name"]:
+        physical_gpus = _get_physical_gpus()
+        if physical_gpus:
+            first_gpu = physical_gpus[0]
+            # Retain any error from the PyTorch probe if it was run, but enhance details
+            orig_error = cuda_result.get("cuda_error")
+            cuda_result["gpu_name"] = first_gpu["gpu_name"]
+            cuda_result["vram_total_gb"] = first_gpu["vram_total_gb"]
+            
+            # If the system has an NVIDIA GPU but PyTorch isn't running CUDA, provide the helpful guide
+            if "nvidia" in first_gpu["gpu_name"].lower():
+                guide = (
+                    f"Detected NVIDIA GPU ({first_gpu['gpu_name']}), but PyTorch is not configured for CUDA.\n"
+                    "To unlock high-speed layout analysis and OCR extraction, install the CUDA enabled PyTorch build:\n"
+                    "pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128"
+                )
+                if orig_error:
+                    cuda_result["cuda_error"] = f"{guide}\n\n[Technical Error Log]:\n{orig_error}"
+                else:
+                    cuda_result["cuda_error"] = guide
             
     return {
         "cuda_available": cuda_result["cuda_available"],

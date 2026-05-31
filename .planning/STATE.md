@@ -67,3 +67,9 @@ Items acknowledged and carried forward from previous milestone close:
 Last session: 2026-05-27 23:36
 Stopped at: Phase 1 context gathered
 Resume file: .planning/phases/01-config-path-selector-testing-setup/01-CONTEXT.md
+
+## Quick Tasks Completed
+
+| Task ID | Description | Completed At | Status |
+|---------|-------------|--------------|--------|
+| `hardware-diag-upgrade` | Revise hardware identification system to probe physical GPUs on Windows (WMIC / nvidia-smi fallback) and display setup guides when CUDA is inactive. | 2026-05-31 | Complete ✓ |

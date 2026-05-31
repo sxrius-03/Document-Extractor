@@ -318,18 +318,28 @@ document.addEventListener("DOMContentLoaded", () => {
       gpuDetectRow.style.display = "flex";
       gpuDetectedName.textContent = hardwareDiagnostics.gpu_name || "NVIDIA Graphics Device";
       if (cudaErrorRow) cudaErrorRow.style.display = "none";
-    } else if (hardwareDiagnostics.cuda_error) {
-      // CUDA was detected but threw an exception — show the real error
-      diagCuda.innerHTML = `<span class="badge-danger">Error</span>`;
-      gpuDetectRow.style.display = "none";
-      if (cudaErrorRow && cudaErrorMsg) {
-        cudaErrorRow.style.display = "block";
-        cudaErrorMsg.textContent = hardwareDiagnostics.cuda_error;
-      }
     } else {
-      diagCuda.innerHTML = `<span class="badge-warning">Unavailable</span>`;
-      gpuDetectRow.style.display = "none";
-      if (cudaErrorRow) cudaErrorRow.style.display = "none";
+      if (hardwareDiagnostics.gpu_name) {
+        diagCuda.innerHTML = `<span class="badge-warning">GPU Inactive</span>`;
+        gpuDetectRow.style.display = "flex";
+        let gpuLabel = hardwareDiagnostics.gpu_name;
+        if (hardwareDiagnostics.vram_total_gb) {
+          gpuLabel += ` (${hardwareDiagnostics.vram_total_gb} GB)`;
+        }
+        gpuDetectedName.textContent = `${gpuLabel} (Not Activated)`;
+      } else {
+        diagCuda.innerHTML = `<span class="badge-warning">Unavailable</span>`;
+        gpuDetectRow.style.display = "none";
+      }
+      
+      if (hardwareDiagnostics.cuda_error) {
+        if (cudaErrorRow && cudaErrorMsg) {
+          cudaErrorRow.style.display = "block";
+          cudaErrorMsg.textContent = hardwareDiagnostics.cuda_error;
+        }
+      } else {
+        if (cudaErrorRow) cudaErrorRow.style.display = "none";
+      }
     }
 
     // Render Docling state
