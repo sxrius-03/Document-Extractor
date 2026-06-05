@@ -1,6 +1,6 @@
 {
-  "device": "gpu",
-  "md_path": "C:/Users/oedua/Meu Drive/Ufmt/20261/Produ\u00e7\u00e3o Agr\u00edcola/p1/mds",
-  "img_path": "C:/Users/oedua/Meu Drive/Ufmt/20261/Produ\u00e7\u00e3o Agr\u00edcola/p1/mds/img",
+  "device": "cpu",
+  "md_path": "",
+  "img_path": "",
   "num_threads": 1
 }
