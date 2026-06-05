@@ -1,1 +1,9 @@
 dev/
+_pycache_/
+.agent/
+.antigravitycli/
+.planning/
+.pytest_cache/
+tests/
+uploads/
+GEMINI.md
