@@ -1,6 +1,6 @@
 {
-  "device": "cpu",
-  "md_path": "",
+  "device": "gpu",
+  "md_path": "C:/Users/oedua/Desktop",
   "img_path": "",
   "num_threads": 1
 }

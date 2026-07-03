@@ -12,6 +12,7 @@ def check_docling():
     if _DOCLING_AVAILABLE is None:
         try:
             from docling.document_converter import DocumentConverter
+            from docling_core.types.doc.document import ImageRefMode
             _DOCLING_AVAILABLE = True
         except ImportError:
             _DOCLING_AVAILABLE = False
@@ -393,8 +394,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             extracted_markdown, _ = _inject_inline_fitz_ocr(extracted_markdown, file_path, use_gpu=(resolved_device == "cuda"))
             extracted_markdown = clean_markdown(extracted_markdown)
         else:
+            from docling_core.types.doc.document import ImageRefMode
             result = converter.convert(file_path)
-            extracted_markdown = result.document.export_to_markdown()
+            extracted_markdown = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
             extracted_markdown = clean_markdown(extracted_markdown)
         
         return {

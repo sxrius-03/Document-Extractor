@@ -12,6 +12,8 @@ Fases de configuração:
 import os
 import re
 import sys
+import base64
+import io
 
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -321,10 +323,17 @@ def extract_images_with_ocr(doc, img_subdir: str, safe_name: str) -> tuple:
         is_figure = w >= _MIN_PX_SAVE and h >= _MIN_PX_SAVE
 
         if is_figure:
-            img_filename = f"p{page}_fig{i+1}.{ext}"
-            img_ref.pil_image.save(os.path.join(img_subdir, img_filename))
+            img_byte_arr = io.BytesIO()
+            fmt = ext.upper()
+            if fmt == "JPG":
+                fmt = "JPEG"
+            if fmt == "TIF":
+                fmt = "TIFF"
+            img_ref.pil_image.save(img_byte_arr, format=fmt)
+            base64_str = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+            mime_type = "image/jpeg" if ext.lower() in ["jpg", "jpeg"] else f"image/{ext.lower()}"
+            img_rel = f"data:{mime_type};base64,{base64_str}"
             figure_count += 1
-            img_rel = f"_imagens/{safe_name}/{img_filename}"
         else:
             img_rel = None  # inline — não salva arquivo
 

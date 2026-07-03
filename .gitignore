@@ -1,9 +1,37 @@
+# --- Arquivos de Sistema e Compilação ---
+__pycache__/
+*.py[cod]
+*$py.class
+
+# --- Dados Sensíveis e Chaves (NUNCA SUBIR) ---
+*.key
+credentials.json
+token.json
+.env
+
+# --- Ambientes Virtuais ---
+venv/
+env/
+.venv/
+
+# --- Arquivos Temporários de Excel/Word ---
+~$*.xlsx
+~$*.docx
+
+# --- Configurações de IDE ---
+.vscode/
+.idea/
+
+# --- Document Extractor Específicos ---
 dev/
-_pycache_/
+uploads/
+
+# --- GSD and Scratch ---
 .agent/
+scratch/
+graphify-out/
 .antigravitycli/
 .planning/
+
+# --- Testes ---
 .pytest_cache/
-tests/
-uploads/
-GEMINI.md
