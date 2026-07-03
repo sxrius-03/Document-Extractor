@@ -1,3 +1,18 @@
+---
+gsd_state_version: 1.0
+milestone: v2.0
+milestone_name: Desktop Transition
+status: planning
+last_updated: "2026-07-03T22:31:21.140Z"
+last_activity: 2026-07-03
+progress:
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
+---
+
 # Project State
 
 ## Project Reference
@@ -9,16 +24,15 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 
 ## Current Position
 
-Phase: 2 of 2 (Unified Image/Figure Cropping & OCR Integration)
-Plan: 2 of 2 in current phase
-Status: Complete
-Last activity: 2026-05-28 — Phase 2 completed successfully. All 23 unit & integration tests passed.
-
-Progress: [██████████] 50%
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-07-03 — Milestone v2.0 started
 
 ## Performance Metrics
 
 **Velocity:**
+
 - Total plans completed: 2
 - Average duration: 10 min
 - Total execution time: 0.3 hours
@@ -31,6 +45,7 @@ Progress: [██████████] 50%
 | 2. Unified Image/Figure Cropping & OCR Integration | 0/2 | - | - |
 
 **Recent Trend:**
+
 - Last 5 plans: N/A
 - Trend: Stable
 
@@ -42,6 +57,7 @@ Progress: [██████████] 50%
 
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
+
 - [Init]: Focus on Tkinter Native Selector over HTML5 browser folder inputs.
 - [Init]: Refactor and unify extraction logic (crop/OCR) into shared module.
 - [Init]: YOLO workflow mode for rapid automated execution.
