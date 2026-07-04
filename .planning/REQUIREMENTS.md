@@ -31,7 +31,7 @@
 - [ ] **GUI-05**: Console logs stream in real-time to a read-only `QPlainTextEdit` widget with HTML level-based color highlighting and scroll-locking.
 
 ### Core App Integration (CORE)
-- [ ] **CORE-09**: Remove Flask routing, web views, templates, static assets, and establish a single desktop entry point (`main.py` or `app.py`).
+- [x] **CORE-09**: Remove Flask routing, web views, templates, static assets, and establish a single desktop entry point (`main.py` or `app.py`).
 - [ ] **CORE-10**: Deep learning extraction is run in an isolated `multiprocessing.Process` monitored by a `QThread` polling loop to ensure thread safety and keep the GUI responsive.
 
 ### Testing & Verification (TEST)
@@ -55,7 +55,7 @@
 | GUI-03 | Phase 4 | Pending |
 | GUI-04 | Phase 4 | Pending |
 | GUI-05 | Phase 5 | Pending |
-| CORE-09 | Phase 3 | Pending |
+| CORE-09 | Phase 3 | Complete |
 | CORE-10 | Phase 5 | Pending |
 | TEST-04 | Phase 7 | Pending |
 
