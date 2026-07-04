@@ -1,51 +1,41 @@
----
-gsd_state_version: 1.0
-milestone: v2.0
-milestone_name: Desktop Transition
-status: planning
-last_updated: "2026-07-03T22:31:21.140Z"
-last_activity: 2026-07-03
-progress:
-  total_phases: 0
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
----
-
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-05-27)
+See: .planning/PROJECT.md (updated 2026-07-03)
 
 **Core value:** Enable users to reliably extract high-fidelity Markdown structure and cropped figures/images from local documents using their system's full computing power (CPU/GPU) without crashing the application.
-**Current focus:** Phase 2: Unified Image/Figure Cropping & OCR Integration
+**Current focus:** Phase 3: Web Cleanup & PyQt6 Base Setup
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
+Phase: 3 of 7 (Web Cleanup & PyQt6 Base Setup)
+Plan: 0 of 1 in current phase
+Status: Planning
 Last activity: 2026-07-03 — Milestone v2.0 started
+
+Progress: [██░░░░░░░░] 28%
 
 ## Performance Metrics
 
 **Velocity:**
-
-- Total plans completed: 2
+- Total plans completed: 4
 - Average duration: 10 min
-- Total execution time: 0.3 hours
+- Total execution time: 0.7 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. Config Path Selector & Testing Setup | 2/2 | 0.3h | 10m |
-| 2. Unified Image/Figure Cropping & OCR Integration | 0/2 | - | - |
+| 2. Unified Image/Figure Cropping & OCR | 2/2 | 0.4h | 12m |
+| 3. Web Cleanup & PyQt6 Base Setup | 0/1 | - | - |
+| 4. Split-Pane UI & Settings Panel | 0/2 | - | - |
+| 5. Drag-and-Drop Queue & Pipeline | 0/2 | - | - |
+| 6. Design System & Styling (Impeccable) | 0/1 | - | - |
+| 7. Testing & Validation | 0/1 | - | - |
 
 **Recent Trend:**
-
 - Last 5 plans: N/A
 - Trend: Stable
 
@@ -57,10 +47,8 @@ Last activity: 2026-07-03 — Milestone v2.0 started
 
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
-
-- [Init]: Focus on Tkinter Native Selector over HTML5 browser folder inputs.
-- [Init]: Refactor and unify extraction logic (crop/OCR) into shared module.
-- [Init]: YOLO workflow mode for rapid automated execution.
+- [Milestone 2.0]: PyQt6 Desktop refactoring to completely replace Flask web application.
+- [Milestone 2.0]: Retain subprocess worker isolation pattern to prevent VRAM crashes.
 
 ### Pending Todos
 
@@ -80,12 +68,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-27 23:36
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-config-path-selector-testing-setup/01-CONTEXT.md
-
-## Quick Tasks Completed
-
-| Task ID | Description | Completed At | Status |
-|---------|-------------|--------------|--------|
-| `hardware-diag-upgrade` | Revise hardware identification system to probe physical GPUs on Windows (WMIC / nvidia-smi fallback) and display setup guides when CUDA is inactive. | 2026-05-31 | Complete ✓ |
+Last session: 2026-07-03 18:20
+Stopped at: Milestone 2.0 planning completed
+Resume file: .planning/ROADMAP.md
