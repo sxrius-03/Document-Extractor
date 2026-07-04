@@ -9,8 +9,7 @@ import json
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import engines.parser as parser
-from engines.parser import parse_document, load_config, get_hardware_status
-from app import save_config
+from engines.parser import parse_document, load_config, get_hardware_status, save_config
 
 class TestConfigResolution(unittest.TestCase):
 
@@ -18,11 +17,9 @@ class TestConfigResolution(unittest.TestCase):
         # 1. Setup temp config file
         self.temp_config_fd, self.temp_config_path = tempfile.mkstemp()
         
-        # Patch CONFIG_PATH in engines.parser and app
+        # Patch CONFIG_PATH in engines.parser
         self.patch_config_path_parser = patch("engines.parser.CONFIG_PATH", self.temp_config_path)
-        self.patch_config_path_app = patch("app.CONFIG_PATH", self.temp_config_path)
         self.patch_config_path_parser.start()
-        self.patch_config_path_app.start()
 
         # 2. Patch lazy loaders to False by default to run headlessly/fast
         self.docling_patcher = patch("engines.parser.check_docling", return_value=False)
@@ -34,7 +31,6 @@ class TestConfigResolution(unittest.TestCase):
         self.docling_patcher.stop()
         self.torch_patcher.stop()
         self.patch_config_path_parser.stop()
-        self.patch_config_path_app.stop()
         try:
             os.close(self.temp_config_fd)
         except OSError:

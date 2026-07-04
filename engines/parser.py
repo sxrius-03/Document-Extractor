@@ -39,6 +39,14 @@ def load_config():
             pass
     return {"device": "auto"}
 
+def save_config(config_data):
+    try:
+        with open(CONFIG_PATH, "w") as f:
+            json.dump(config_data, f, indent=2)
+        return True
+    except Exception:
+        return False
+
 _CUDA_STATUS_CACHE = None
 
 def _get_physical_gpus():
