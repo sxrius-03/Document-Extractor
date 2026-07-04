@@ -60,7 +60,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 03-01: Remove Flask web assets and initialize PyQt6 base main window.
+- [x] 03-01: Remove Flask web assets and initialize PyQt6 base main window.
 
 #### Phase 4: Split-Pane UI & Settings Panel
 **Goal**: Build the main horizontal layout Split-Pane interface, scrollable configuration panel, and thread-safe native folder selection dialogs.
@@ -124,7 +124,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|-----------|----------------|--------|-----------|
 | 1. Config Path Selector & Testing Setup | v1.0 | 2/2 | Complete | 2026-05-28 |
 | 2. Unified Image/Figure Cropping & OCR | v1.0 | 2/2 | Complete | 2026-05-28 |
-| 3. Web Cleanup & PyQt6 Base Setup | v2.0 | 0/1 | Not started | - |
+| 3. Web Cleanup & PyQt6 Base Setup | v2.0 | 1/1 | Complete | 2026-07-03 |
 | 4. Split-Pane UI & Settings Panel | v2.0 | 0/2 | Not started | - |
 | 5. Drag-and-Drop Queue & Pipeline | v2.0 | 0/2 | Not started | - |
 | 6. Design System & Styling (Impeccable) | v2.0 | 0/1 | Not started | - |
