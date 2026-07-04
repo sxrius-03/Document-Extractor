@@ -26,6 +26,7 @@ Enable users to reliably extract high-fidelity Markdown structure and cropped fi
 
 - **Code Style**: PEP 8 compliance for Python; ES6 standards for modern JS frontend.
 - **Naming Conventions**: snake_case for Python functions and variables; camelCase for JS DOM bindings.
+- **Standard Language**: The standard language for rules, files, and planning documents is Portuguese (`pt-BR`).
 - **REST API Routing**: All endpoints use the `/api/` prefix and return standard `{"success": true/false}` JSON envelopes.
 - **Defensive Error Handling**: Run deep learning models in an isolated `multiprocessing.Process`. Capture queue timeouts and exit codes safely to handle memory leaks or segmentation faults without restarting the web server.
 - **Exception Translation**: Dynamic exception translation for Blackwell GPU cu128 PyTorch errors to guide users towards CPU acceleration setup.
