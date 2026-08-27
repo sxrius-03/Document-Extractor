@@ -190,3 +190,50 @@ Levantadas na pesquisa de 03-07-2026 e confirmadas em execucao:
   `docs/GETTING-STARTED.md`, `docs/TESTING.md` — documentacao do usuario/dev.
 - `docs/superpowers/history/` — CONTEXT, SUMMARY e logs de discussao das fases
   3 e 4, preservados na migracao do GSD.
+
+
+---
+
+## Samsung Notes (.sdocx / .spd) — requisitos confirmados 27-08-2026
+
+Investigado por subagente; formato confirmado por registro do Windows,
+manifesto do app instalado e magic bytes.
+
+**`.sdocx` e um container ZIP** (`PK`) com:
+
+```
+note.note              metadados
+pageIdInfo.dat         UUIDs de pagina
+<uuid>.page            camadas, objetos e tracos por pagina
+media/N@pdf_*.pdf      o PDF ORIGINAL, intacto
+media/N@files_*.jpg    imagens inseridas
+```
+
+**`.spd`** e a versao editavel de PDF do Samsung Notes (confirmado pelo
+Eduardo). O `.spdf` que aparecia no pedido original nao existe: nao ha nenhum
+na maquina e o manifesto do app registra `.spd`.
+
+### Regras de conversao
+
+1. **PDF embutido e o caminho principal.** Presente em 49 de 100 notas reais.
+   Entregar ao pipeline Docling que ja existe da texto, tabelas e recorte de
+   figuras sem parser novo.
+2. **Caixas de texto digitadas sao mantidas.** Ficam no `.page` como UTF-16LE
+   com prefixo int32 de contagem de caracteres.
+3. **Traco de lapis nao e convertido, mas nao some.** No lugar dele, na
+   **posicao onde aparece**, o Markdown recebe o marcador `<parte desenhada>`.
+   Decisao do Eduardo: ele precisa saber que havia algo ali.
+4. Manuscrito nunca passa por OCR.
+
+### Pendencias
+
+- `parse_document` deriva o destino das imagens de `os.path.dirname(file_path)`
+  quando `md_path` esta vazio. Recursar num PDF extraido para arquivo temporario
+  jogaria as figuras no temp e quebraria os links relativos. Precisa de um
+  parametro `output_base` opcional, com o comportamento de hoje como default.
+- Ha 474 notas reais (2,5 GB) ja descompactadas em
+  `...\SamsungNotes_wyx1vj98g3asy\LocalState\wdoc\<uuid>\`, com o mesmo
+  layout de entradas do ZIP. Corpus de teste pronto e provavelmente um caminho
+  de conversao em lote mais rapido que exportar nota a nota.
+- Prototipo validado (nao commitado) em `scratchpad/extract_sdocx.py`, com
+  guardas de zip slip, zip bomb e assinatura ausente, todas vistas disparando.
