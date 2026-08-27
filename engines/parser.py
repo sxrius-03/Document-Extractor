@@ -207,10 +207,19 @@ def get_hardware_status(use_cache=False):
         "torch_available": check_torch()
     }
 
-def parse_document(file_path):
+def parse_document(file_path, on_event=None):
+    """Converte o documento. Com on_event, transmite log e progresso ao longo
+    da execucao; sem ele, o comportamento e identico ao de antes."""
+    def emit(**event):
+        if on_event is not None:
+            on_event(event)
+
+    emit(type="log", level="info",
+         message=f"Iniciando {os.path.basename(file_path)}")
+
     config = load_config()
     device_setting = config.get("device", "auto")
-    
+
     hw_status = get_hardware_status()
     cuda_available = hw_status["cuda_available"]
     
@@ -226,6 +235,7 @@ def parse_document(file_path):
             resolved_device = "cpu"
             warning = "Requested GPU processing, but NVIDIA CUDA is not available on this system. Fell back to CPU."
             warnings_list.append(warning)
+            emit(type="log", level="warn", message=warning)
     elif device_setting == "auto":
         resolved_device = "cuda" if cuda_available else "cpu"
     else:
@@ -312,13 +322,16 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Collect OCR and package warnings
         if not _pytesseract_ok:
             warnings_list.append("Tesseract OCR is not installed or not found at the configured path. Image OCR text generation was bypassed.")
+            emit(type="log", level="warn", message=warnings_list[-1])
         
         try:
             easyocr_reader = get_easyocr_reader(use_gpu=(resolved_device == "cuda"))
             if easyocr_reader is None:
                 warnings_list.append("EasyOCR is not installed or could not be initialized. Inline OCR text generation was bypassed.")
+                emit(type="log", level="warn", message=warnings_list[-1])
         except Exception as e:
             warnings_list.append(f"EasyOCR initialization warning: {e}")
+            emit(type="log", level="warn", message=warnings_list[-1])
             
         acc_device = AcceleratorDevice.CUDA if resolved_device == "cuda" else AcceleratorDevice.CPU
         
@@ -357,6 +370,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                 running_figure_index = 1
                 for start in range(1, total_pages + 1, chunk_size):
                     end = min(start + chunk_size - 1, total_pages)
+                    emit(type="progress", current=end, total=total_pages)
+                    emit(type="log", level="info",
+                         message=f"Paginas {start}-{end} de {total_pages}")
                     chunk_res = converter.convert(file_path, page_range=(start, end))
                     doc_chunk = chunk_res.document
                     
@@ -438,9 +454,14 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         }
 
 def parser_worker(file_path, queue):
-    """Worker function for multiprocessing that parses and places result in queue."""
+    """Roda a extracao e transmite log, progresso e resultado pela fila.
+
+    queue.put serve direto de on_event: os eventos ja sao dicts de primitivos,
+    picklaveis. {"type": "result"} e o unico terminador.
+    """
     try:
-        res = parse_document(file_path)
-        queue.put(res)
+        res = parse_document(file_path, on_event=queue.put)
     except Exception as e:
-        queue.put({"success": False, "error": f"Worker crashed: {str(e)}", "device_used": "unknown"})
+        res = {"success": False, "error": f"Worker crashed: {str(e)}",
+               "device_used": "unknown"}
+    queue.put({"type": "result", **res})
