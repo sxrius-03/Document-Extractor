@@ -24,10 +24,10 @@
 ## v2 Requirements (Active - Milestone 2.0 Desktop Transition)
 
 ### PyQt6 Desktop Layout & Core (GUI)
-- [ ] **GUI-01**: Interface uses a split-pane layout (`QSplitter`) where the left panel manages parameters and the file queue, and the right panel displays progress and console logs.
+- [x] **GUI-01**: Interface uses a split-pane layout (`QSplitter`) where the left panel manages parameters and the file queue, and the right panel displays progress and console logs.
 - [ ] **GUI-02**: File queue supports drag-and-drop of multiple documents (`.pdf`, `.docx`, `.pptx`) and manages them in a `QTableWidget` batch queue.
-- [ ] **GUI-03**: Folder selection fields for `md_path` and `img_path` utilize thread-safe native `QFileDialog.getExistingDirectory(...)` selections on the main thread.
-- [ ] **GUI-04**: Settings panel exposes Device (CPU/GPU/Auto), thread counts, and OCR settings (Enable OCR, Tesseract exe path, and extraction language).
+- [x] **GUI-03**: Folder selection fields for `md_path` and `img_path` utilize thread-safe native `QFileDialog.getExistingDirectory(...)` selections on the main thread.
+- [x] **GUI-04**: Settings panel exposes Device (CPU/GPU/Auto), thread counts, and OCR settings (Enable OCR, Tesseract exe path, and extraction language).
 - [ ] **GUI-05**: Console logs stream in real-time to a read-only `QPlainTextEdit` widget with HTML level-based color highlighting and scroll-locking.
 
 ### Core App Integration (CORE)
@@ -50,10 +50,10 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| GUI-01 | Phase 4 | Pending |
+| GUI-01 | Phase 4 | Complete |
 | GUI-02 | Phase 5 | Pending |
-| GUI-03 | Phase 4 | Pending |
-| GUI-04 | Phase 4 | Pending |
+| GUI-03 | Phase 4 | Complete |
+| GUI-04 | Phase 4 | Complete |
 | GUI-05 | Phase 5 | Pending |
 | CORE-09 | Phase 3 | Complete |
 | CORE-10 | Phase 5 | Pending |

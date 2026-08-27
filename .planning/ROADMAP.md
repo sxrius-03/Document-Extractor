@@ -73,8 +73,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Create split-pane layout and settings widget controls.
-- [ ] 04-02: Implement native QFileDialog, path validations, and config persistence.
+- [x] 04-01: Create split-pane layout and settings widget controls.
+- [x] 04-02: Implement native QFileDialog, path validations, and config persistence.
 
 #### Phase 5: Drag-and-Drop Queue & Processing Pipeline
 **Goal**: Implement drag-and-drop document queueing (`QTableWidget`) and thread-safe queue updates linked to the isolated multiprocessing document parser.
