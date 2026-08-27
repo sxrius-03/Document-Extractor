@@ -9,9 +9,10 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QLabel,
     QLineEdit, QPushButton, QRadioButton, QButtonGroup, QSpinBox, QCheckBox,
+    QFileDialog, QMessageBox,
 )
 
-from engines.parser import load_config
+from engines.parser import CONFIG_PATH, load_config, save_config
 
 # Schema canonico. Chaves ausentes no config.json herdam estes valores.
 DEFAULT_CONFIG = {
@@ -34,6 +35,32 @@ def load_merged_config():
     return {**DEFAULT_CONFIG, **load_config()}
 
 
+def _is_writable_dir(path):
+    """True apenas se o caminho existe, e diretorio e aceita escrita.
+
+    No Windows os.access(path, os.W_OK) devolve True para diretorios onde a
+    ACL nega escrita, entao a unica checagem confiavel e tentar criar um
+    arquivo de verdade.
+
+    Nao usar tempfile aqui: no Windows ele interpreta o PermissionError de uma
+    pasta protegida como colisao de nome e repete ate TMP_MAX (~10 mil vezes),
+    travando a thread da GUI por minutos. Uma tentativa unica, e so.
+    """
+    if not os.path.isdir(path):
+        return False
+    probe = os.path.join(path, ".document_extractor_write_test")
+    try:
+        fd = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return False
+    os.close(fd)
+    try:
+        os.remove(probe)
+    except OSError:
+        pass  # sonda criada mas nao removivel: escrever, que era a pergunta, funciona
+    return True
+
+
 class SettingsPanel(QWidget):
     """Painel rolavel com os grupos Paths / Processing / OCR."""
 
@@ -48,6 +75,7 @@ class SettingsPanel(QWidget):
 
         self._config = load_merged_config()
         self._apply_config(self._config)
+        self._connect_signals()
 
     # ------------------------------------------------------------------ UI
 
@@ -141,3 +169,72 @@ class SettingsPanel(QWidget):
         self.chk_ocr.setChecked(bool(cfg["ocr_enabled"]))
         self.tesseract_display.setText(cfg["tesseract_path"])
         self.ocr_language.setText(cfg["ocr_language"])
+
+    def _connect_signals(self):
+        """Liga tudo ao unico slot de auto-save. Chamado apos _apply_config."""
+        self.btn_md_path.clicked.connect(
+            lambda: self._pick_directory(self.md_path_display))
+        self.btn_img_path.clicked.connect(
+            lambda: self._pick_directory(self.img_path_display))
+        self.btn_tesseract.clicked.connect(self._pick_tesseract)
+
+        self.device_group.buttonClicked.connect(self._save_config)
+        self.spin_threads.valueChanged.connect(self._save_config)
+        self.chk_ocr.toggled.connect(self._save_config)
+        self.ocr_language.textChanged.connect(self._save_config)
+        # Os displays de path sao read-only: quem salva e o proprio seletor,
+        # senao cada escolha gravaria duas vezes.
+
+    def _collect_config(self):
+        """Le o estado atual dos widgets e monta o dict completo."""
+        return {
+            "device": DEVICE_BY_ID.get(self.device_group.checkedId(), "auto"),
+            "md_path": self.md_path_display.text(),
+            "img_path": self.img_path_display.text(),
+            "num_threads": self.spin_threads.value(),
+            "ocr_enabled": self.chk_ocr.isChecked(),
+            "tesseract_path": self.tesseract_display.text(),
+            "ocr_language": self.ocr_language.text().strip() or "por",
+        }
+
+    def _save_config(self, *_args):
+        cfg = self._collect_config()
+        if not save_config(cfg):
+            QMessageBox.warning(
+                self, "Configuracao nao salva",
+                f"Nao foi possivel gravar as configuracoes em:\n{CONFIG_PATH}",
+            )
+            return
+        self._config = cfg
+
+    # ------------------------------------------------------------- Dialogos
+
+    def _pick_directory(self, display_widget):
+        path = QFileDialog.getExistingDirectory(
+            self, "Selecione a pasta", display_widget.text() or "")
+        if not path:
+            return
+        if not _is_writable_dir(path):
+            QMessageBox.warning(
+                self, "Pasta invalida",
+                f"Sem permissao de escrita em:\n{path}\n\n"
+                "Escolha outra pasta. O valor anterior foi mantido.",
+            )
+            return
+        display_widget.setText(path)
+        self._save_config()
+
+    def _pick_tesseract(self):
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Selecione tesseract.exe", self.tesseract_display.text() or "",
+            "Executaveis (*.exe);;Todos os arquivos (*)")
+        if not path:
+            return
+        if not os.path.isfile(path):
+            QMessageBox.warning(
+                self, "Executavel invalido",
+                f"Arquivo nao encontrado:\n{path}",
+            )
+            return
+        self.tesseract_display.setText(path)
+        self._save_config()
