@@ -9,7 +9,7 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QLabel,
     QLineEdit, QPushButton, QRadioButton, QButtonGroup, QSpinBox, QCheckBox,
-    QComboBox, QFileDialog, QMessageBox,
+    QFileDialog, QMessageBox,
 )
 
 import config_schema as _schema
@@ -18,9 +18,6 @@ from engines.parser import CONFIG_PATH, load_config, save_config
 # O schema mora em config_schema (sem Qt), para a API de lote poder usar o
 # mesmo contrato sem importar PyQt6.
 DEFAULT_CONFIG = _schema.DEFAULT_CONFIG
-
-# Rotulo do modo automatico. O valor persistido continua sendo "auto".
-AUTO_LABEL = "Automatico"
 
 # Mapeamento id do QButtonGroup <-> valor persistido em config.json
 DEVICE_BY_ID = {0: "auto", 1: "cpu", 2: "gpu"}
@@ -67,7 +64,6 @@ class SettingsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self._build_paths_group())
         layout.addWidget(self._build_processing_group())
-        layout.addWidget(self._build_ocr_group())
         layout.addStretch(1)
 
         self._config = load_merged_config()
@@ -132,35 +128,6 @@ class SettingsPanel(QWidget):
         layout.setColumnStretch(1, 1)
         return box
 
-    def _build_ocr_group(self):
-        box = QGroupBox("🔍 OCR")
-        grid = QGridLayout(box)
-
-        self.chk_ocr = QCheckBox("Enable OCR")
-        grid.addWidget(self.chk_ocr, 0, 0, 1, 3)
-
-        self.tesseract_display = QLineEdit()
-        self.tesseract_display.setReadOnly(True)
-        self.btn_tesseract = QPushButton("Browse")
-        grid.addWidget(QLabel("Tesseract:"), 1, 0)
-        grid.addWidget(self.tesseract_display, 1, 1)
-        grid.addWidget(self.btn_tesseract, 1, 2)
-
-        # Combo, e nao campo livre: digitar "pt" ali (o codigo certo e "por")
-        # falhava calado, com o OCR rodando no idioma errado sem avisar.
-        self.ocr_language = QComboBox()
-        self.ocr_language.addItem(AUTO_LABEL, "auto")
-        for lang in _schema.installed_languages():
-            if lang != "osd":   # osd le orientacao, nao texto
-                self.ocr_language.addItem(lang, lang)
-        grid.addWidget(QLabel("Idioma:"), 2, 0)
-        grid.addWidget(self.ocr_language, 2, 1, 1, 2)
-
-        grid.setColumnStretch(1, 1)
-        return box
-
-    # -------------------------------------------------------------- Config
-
     def _apply_config(self, cfg):
         """Hidrata os widgets. Chamado antes de qualquer conexao de sinal."""
         button = self.device_group.button(ID_BY_DEVICE.get(cfg["device"], 0))
@@ -172,36 +139,16 @@ class SettingsPanel(QWidget):
             max(self.spin_threads.minimum(),
                 min(int(cfg["num_threads"]), self.spin_threads.maximum()))
         )
-        self.chk_ocr.setChecked(bool(cfg["ocr_enabled"]))
         self.chk_formula.setChecked(bool(cfg["formula_enrichment"]))
-        # "deixe o caminho do tesseract salvo por padrao": config vazio nasce
-        # com a autodeteccao ja preenchida. So no display — gravar aqui seria
-        # escrever em disco no startup, e e justamente o que nao pode.
-        self.tesseract_display.setText(
-            cfg["tesseract_path"] or _schema.resolve_tesseract(cfg) or "")
-        self._select_language(cfg["ocr_language"])
-
-    def _select_language(self, code):
-        """Seleciona o idioma salvo; um codigo nao instalado entra na lista em
-        vez de ser trocado calado por outro."""
-        code = (code or "auto").strip() or "auto"
-        index = self.ocr_language.findData(code)
-        if index < 0:
-            self.ocr_language.addItem(code, code)
-            index = self.ocr_language.count() - 1
-        self.ocr_language.setCurrentIndex(index)
 
     def _connect_signals(self):
         """Liga tudo ao unico slot de auto-save. Chamado apos _apply_config."""
         self.btn_md_path.clicked.connect(
             lambda: self._pick_directory(self.md_path_display))
-        self.btn_tesseract.clicked.connect(self._pick_tesseract)
 
         self.device_group.buttonClicked.connect(self._save_config)
         self.spin_threads.valueChanged.connect(self._save_config)
-        self.chk_ocr.toggled.connect(self._save_config)
         self.chk_formula.toggled.connect(self._save_config)
-        self.ocr_language.currentIndexChanged.connect(self._save_config)
         # Os displays de path sao read-only: quem salva e o proprio seletor,
         # senao cada escolha gravaria duas vezes.
 
@@ -211,9 +158,6 @@ class SettingsPanel(QWidget):
             "device": DEVICE_BY_ID.get(self.device_group.checkedId(), "auto"),
             "md_path": self.md_path_display.text(),
             "num_threads": self.spin_threads.value(),
-            "ocr_enabled": self.chk_ocr.isChecked(),
-            "tesseract_path": self.tesseract_display.text(),
-            "ocr_language": self.ocr_language.currentData() or "auto",
             "formula_enrichment": self.chk_formula.isChecked(),
         }
 
@@ -242,19 +186,4 @@ class SettingsPanel(QWidget):
             )
             return
         display_widget.setText(path)
-        self._save_config()
-
-    def _pick_tesseract(self):
-        path, _filter = QFileDialog.getOpenFileName(
-            self, "Selecione tesseract.exe", self.tesseract_display.text() or "",
-            "Executaveis (*.exe);;Todos os arquivos (*)")
-        if not path:
-            return
-        if not os.path.isfile(path):
-            QMessageBox.warning(
-                self, "Executavel invalido",
-                f"Arquivo nao encontrado:\n{path}",
-            )
-            return
-        self.tesseract_display.setText(path)
         self._save_config()

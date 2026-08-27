@@ -449,14 +449,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             extract_figures,
             inject_figures,
             clean_markdown,
-            configure_ocr,
-            ocr_available,
-            ocr_language,
         )
-
-        # As opcoes de OCR do painel so passam a valer aqui: antes disto o
-        # caminho e o idioma eram constantes de modulo e o config era ignorado.
-        configure_ocr(config)
         
         # Path configuration resolution. As imagens nao tem seletor proprio:
         # nascem sempre numa subpasta do destino do Markdown.
@@ -472,19 +465,6 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Compute portable relative Markdown link directory
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
-        # O OCR agora e o do proprio Docling, sobre a PAGINA, e so entra em
-        # pagina sem camada de texto. O antigo OCR de recorte de figura saiu:
-        # produzia ruido ("Jy", "fOr TG, 6)") e sujava o Markdown.
-        if config.get("ocr_enabled") and not ocr_available():
-            # ligado no painel mas indisponivel: dizer alto, senao o usuario
-            # acha que o OCR rodou
-            warnings_list.append("OCR esta ligado, mas o Tesseract nao foi "
-                                 "encontrado. Paginas digitalizadas sairao sem texto.")
-            emit(type="log", level="warn", message=warnings_list[-1])
-        elif ocr_available():
-            emit(type="log", level="info",
-                 message=f"OCR de pagina ativo (idioma: {ocr_language()})")
-
         pipeline_opts = build_pipeline_options(config, resolved_device)
         if pipeline_opts.do_formula_enrichment:
             emit(type="log", level="info",
@@ -567,17 +547,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             # PDF so de imagem com OCR desligado sai com zero caractere. Sem
             # dizer isto, o .md vazio e o "Done" na fila passam por conversao
             # bem sucedida.
-            if ocr_available():
-                # mandar ligar o que ja esta ligado faz repetir uma conversao
-                # de minutos para chegar no mesmo lugar
-                warnings_list.append(
-                    "A conversao nao produziu nenhum texto, mesmo com o OCR "
-                    "ativo. O documento pode nao ter texto legivel.")
-            else:
-                warnings_list.append(
-                    "A conversao nao produziu nenhum texto. Se o documento "
-                    "for digitalizado (paginas como imagem), ligue o OCR e "
-                    "converta de novo.")
+            warnings_list.append(
+                "A conversao nao produziu nenhum texto. Documento digitalizado "
+                "(paginas como imagem) nao tem camada de texto para extrair, e "
+                "este app nao faz OCR de pagina.")
             emit(type="log", level="warn", message=warnings_list[-1])
 
         emit(type="progress", current=1, total=1)

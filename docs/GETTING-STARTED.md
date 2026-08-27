@@ -13,7 +13,6 @@ This guide walks you through installing and running Document Extractor for the f
 | PyQt6 | latest | Required |
 | Docling | 2.x | Optional (simulation mode if absent) |
 | CUDA PyTorch | 2.11+ cu128 | Optional (GPU acceleration) |
-| Tesseract OCR | 5.x | Optional (image-level text extraction) |
 
 ---
 
@@ -66,17 +65,7 @@ pip install docling
 
 ---
 
-## Step 5 — (Optional) Install Tesseract OCR
-
-Tesseract is used for image-level text extraction from figures and inline formulas.
-
-1. Download the installer from: https://github.com/UB-Mannheim/tesseract/wiki
-2. Install to the **default path**: `C:\Program Files\Tesseract-OCR\tesseract.exe`
-3. Download Portuguese language data (`por.traineddata`) to `~/.tessdata/`
-
----
-
-## Step 6 — Run the Application
+## Step 5 — Run the Application
 
 ```bash
 python main.py
@@ -86,7 +75,7 @@ The window opens with the `Fusion` Qt style and a 1024×768 default size.
 
 ---
 
-## Step 7 — Configure Output Paths (optional)
+## Step 6 — Configure Output Paths (optional)
 
 Edit `config.json` in the project root to set default output directories:
 
@@ -130,6 +119,7 @@ OK
 - Check `config.json`: set `"device": "gpu"` to force GPU and surface error messages.
 - The CUDA probe times out after 180 seconds — incompatible driver/PyTorch builds will show a warning.
 
-### Tesseract not found
-- Ensure Tesseract is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe`.
-- Missing Tesseract is non-fatal — OCR on figures is skipped with a warning.
+### The Markdown came out empty
+- The PDF is probably scanned (pages are images, no text layer). This app does
+  not OCR pages, so there is nothing to extract; the result says so in a warning.
+

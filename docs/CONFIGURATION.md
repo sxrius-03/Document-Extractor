@@ -95,18 +95,14 @@ save_config(config)
 
 ---
 
-## OCR Engine Configuration
+## OCR
 
-OCR engine paths are hardcoded in `engines/utils.py` and are not currently stored in `config.json`.
+There is none. Reading text off figure crops produced noise ("Jy", "fOr TG, 6)"),
+and Docling's own page OCR, measured on this corpus, replaced the text layer the
+PDF already had: a 154-line handout came out as 4 lines. A scanned PDF with no
+text layer therefore converts empty, and says so in `warnings`.
 
-| Constant | Default Value | Description |
-|----------|---------------|-------------|
-| `TESSERACT_CMD` | `C:\Program Files\Tesseract-OCR\tesseract.exe` | Path to Tesseract binary |
-| `TESSDATA_PREFIX` | `~/.tessdata` | Path to Tesseract language data |
-| `OCR_LANG` | `"por"` | Tesseract OCR language (Portuguese) |
-
-> [!NOTE]
-> <!-- VERIFY: Tesseract path is hardcoded in utils.py. If the user installs Tesseract elsewhere, the path must be changed manually in source until a UI settings field is added in Phase 4. -->
+Equations do not need OCR — `formula_enrichment` decodes them to LaTeX.
 
 ---
 

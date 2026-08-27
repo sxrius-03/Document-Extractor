@@ -10,7 +10,6 @@ A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), E
 - **Formulas as LaTeX** — equations come out as `$$...$$` instead of being dropped
 - **LaTeX accents repaired** — PDFs that store accents as separate glyphs ("fun¸ c˜ oes") are recomposed into real words ("funções")
 - **Hardware-accelerated extraction** — CUDA GPU or CPU (auto-detected)
-- **OCR pipeline** — EasyOCR + Tesseract fallback for inline formulas and scanned text
 - **Chunked PDF processing** — handles large documents (>20 pages) without OOM errors
 - **Image extraction** — crops and saves embedded figures; embeds OCR text into Markdown
 - **Configurable output** — user-defined Markdown and image output directories
@@ -35,8 +34,6 @@ python main.py
   ```bash
   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
   ```
-- Tesseract OCR (optional, for image-level text extraction):
-  - Windows: install to `C:\Program Files\Tesseract-OCR\tesseract.exe`
 
 ## Project Structure
 
@@ -49,9 +46,7 @@ Document-Extractor/
 │   ├── parser.py         # Core extraction logic, hardware detection, config I/O
 │   ├── utils.py          # OCR utilities, image extraction, Markdown cleaning
 │   ├── extract_docx.py   # Word document extractor
-│   ├── extract_pdf.py    # PDF-specific extraction helpers
 │   ├── extract_pptx.py   # PowerPoint extractor
-│   └── extract_pdf.py    # Shared PDF helpers
 ├── tests/
 │   ├── test_config.py    # Configuration load/save tests
 │   ├── test_parser.py    # Parser unit tests

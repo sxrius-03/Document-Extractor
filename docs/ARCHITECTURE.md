@@ -25,14 +25,13 @@ main.py (Qt entry point)
                 │   ├── get_hardware_status()           ← CUDA probe + WMIC fallback
                 │   ├── parse_document()                ← main extraction pipeline
                 │   └── parser_worker()                 ← multiprocessing target
-                ├── utils.py        ← OCR + image utilities
-                │   ├── extract_images_with_ocr()
-                │   ├── inject_ocr_into_markdown()
-                │   ├── _inject_inline_fitz_ocr()       ← PyMuPDF glyph recovery
+                ├── utils.py        ← figure + text utilities
+                │   ├── extract_figures()               ← crops and saves figures
+                │   ├── inject_figures()                ← writes the Markdown links
+                │   ├── repair_diacritics()             ← LaTeX accents → real letters
                 │   └── clean_markdown()
                 ├── extract_docx.py ← Word extraction
-                ├── extract_pptx.py ← PowerPoint extraction
-                └── extract_pdf.py  ← PDF-specific helpers
+                └── extract_pptx.py ← PowerPoint extraction
 ```
 
 ---
@@ -62,14 +61,13 @@ parse_document(file_path)
                └─ DOCX/PPTX/XLSX → converter.convert() with ImageRefMode.EMBEDDED
                │
                ▼
-        extract_images_with_ocr()
+        extract_figures()
                ├─ Large figures (≥80×80 px) → saved to img_subdir, referenced in md
-               └─ Inline glyphs (<80px) → EasyOCR → Tesseract PSM 7 fallback
+               └─ Anything smaller → dropped (no OCR: it only produced noise)
                │
                ▼
-        inject_ocr_into_markdown()   ← substitutes <!-- image --> markers
-        _inject_inline_fitz_ocr()   ← PyMuPDF pass for missed glyphs
-        clean_markdown()             ← strip control chars, collapse blank lines
+        inject_figures()             ← substitutes <!-- image --> markers
+        clean_markdown()             ← control chars, blank lines, LaTeX accents
                │
                ▼
         Result dict: { success, text, device_used, warning, warnings }
@@ -119,6 +117,6 @@ CUDA status is probed in a **subprocess** (`_probe_cuda_subprocess`) with a 180-
 
 - **Subprocess CUDA probe** — prevents GPU driver hangs from freezing the Qt event loop
 - **Chunked PDF** — 20-page sliding window avoids `std::bad_alloc` on large scanned PDFs
-- **Dual OCR** — EasyOCR handles sub/superscripts; Tesseract PSM 6/7 is the fallback
+- **No crop OCR** — reading text off figure crops returned noise ("Jy", "fOr TG, 6)"); equations come from Docling's formula enrichment instead, as LaTeX
 - **Simulation mode** — app is functional without Docling installed
 - **Fusion style** — Qt Fusion theme applied at `QApplication` level for consistent cross-platform look

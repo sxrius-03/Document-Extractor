@@ -45,7 +45,6 @@ Document-Extractor/
 │   ├── utils.py          # OCR engines, image extraction, Markdown cleanup
 │   ├── extract_docx.py   # Word (.docx) format handler
 │   ├── extract_pptx.py   # PowerPoint (.pptx) format handler
-│   └── extract_pdf.py    # PDF-specific helpers
 ├── tests/
 │   ├── test_config.py           # Config read/write tests
 │   ├── test_parser.py           # parse_document() unit tests
@@ -68,9 +67,9 @@ The central orchestrator. Responsibilities:
 ### `engines/utils.py`
 
 OCR and image utilities:
-- `extract_images_with_ocr()` — extracts figures from Docling documents, runs OCR
-- `inject_ocr_into_markdown()` — substitutes `<!-- image -->` placeholders
-- `_inject_inline_fitz_ocr()` — PyMuPDF pass for glyphs missed by Docling
+- `extract_figures()` — crops and saves figures from Docling documents
+- `inject_figures()` — substitutes `<!-- image -->` placeholders with the links
+- `repair_diacritics()` — recomposes accents LaTeX PDFs store as separate glyphs
 - `clean_markdown()` — removes control characters, collapses blank lines
 - `sanitize_filename()` — safe filenames for OS compatibility
 
@@ -106,7 +105,7 @@ Do **not** hardcode paths or device strings directly in engine code — always r
 - Docstrings on all public functions
 - No `print()` statements in engine code — use `logging.getLogger("document_extractor.<module>")`
 - Constants in ALL_CAPS at module top
-- No global mutable state outside `_CUDA_STATUS_CACHE` and `_easyocr_readers` (both intentional caches)
+- No global mutable state outside `_CUDA_STATUS_CACHE` (an intentional cache)
 
 ---
 

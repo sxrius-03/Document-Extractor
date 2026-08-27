@@ -224,9 +224,6 @@ def main(argv=None, stdout=None, stderr=None):
                              "(default: md_path do config.json)")
     parser.add_argument("--device", choices=["auto", "cpu", "gpu"])
     parser.add_argument("--threads", type=int)
-    parser.add_argument("--lang", help='idioma do OCR, ou "auto"')
-    parser.add_argument("--ocr", dest="ocr", action="store_true", default=None)
-    parser.add_argument("--no-ocr", dest="ocr", action="store_false")
     parser.add_argument("--json", action="store_true",
                         help="saida legivel por maquina")
     parser.add_argument("--progress", action="store_true",
@@ -246,8 +243,6 @@ def main(argv=None, stdout=None, stderr=None):
     overrides = {
         "device": args.device,
         "num_threads": args.threads,
-        "ocr_enabled": args.ocr,
-        "ocr_language": args.lang,
     }
 
     def stream_ndjson(event):

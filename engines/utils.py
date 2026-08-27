@@ -14,65 +14,6 @@ logger = logging.getLogger("document_extractor.engines.utils")
 _MIME_TO_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/tiff": "tif"}
 _MIN_PX_SAVE = 80          # Minimum width/height in pixels to save a cropped figure to disk
 
-TESSDATA_PREFIX = os.path.join(os.path.expanduser("~"), ".tessdata")
-
-# ──────────────────────────────────────────────
-# OCR: estado vindo da configuracao, nao de constante
-# ──────────────────────────────────────────────
-# O caminho do Tesseract e o idioma eram literais neste modulo, entao as
-# opcoes de OCR do painel eram gravadas no config.json e lidas por ninguem.
-# Agora quem manda e configure_ocr(cfg); os palpites de autodeteccao vivem em
-# config_schema.
-_PYTESSERACT_IMPORTED = False
-try:
-    import pytesseract
-    _PYTESSERACT_IMPORTED = True
-except ImportError:
-    pass
-
-_OCR_CMD = None
-_OCR_LANG = "por"
-_OCR_ENABLED = False
-
-
-def configure_ocr(cfg):
-    """Aplica a configuracao de OCR. Devolve se o OCR esta utilizavel.
-
-    Falha fechada: OCR desligado, pytesseract ausente ou Tesseract nao
-    encontrado resultam em False, e quem chamou avisa o usuario — silencio
-    aqui e o que faz alguem achar que o OCR rodou.
-    """
-    global _OCR_CMD, _OCR_LANG, _OCR_ENABLED
-    import config_schema
-
-    cfg = cfg or {}
-    _OCR_LANG = config_schema.resolve_ocr_languages(cfg)
-    _OCR_CMD = config_schema.resolve_tesseract(cfg)
-    _OCR_ENABLED = (bool(cfg.get("ocr_enabled")) and bool(_OCR_CMD)
-                    and _PYTESSERACT_IMPORTED)
-
-    if _PYTESSERACT_IMPORTED and _OCR_CMD:
-        pytesseract.pytesseract.tesseract_cmd = _OCR_CMD
-        os.environ.setdefault("TESSDATA_PREFIX", TESSDATA_PREFIX)
-    return _OCR_ENABLED
-
-
-def tesseract_cmd():
-    return _OCR_CMD
-
-
-def ocr_language():
-    return _OCR_LANG
-
-
-def ocr_available():
-    return _OCR_ENABLED
-
-# ──────────────────────────────────────────────
-# UNICODE TRANSLATION MAPS FOR SUB/SUPERSCRIPT
-# ──────────────────────────────────────────────
-
-
 # ──────────────────────────────────────────────
 # TEXT CLEANING & SANITIZATION UTILITIES
 # ──────────────────────────────────────────────
@@ -145,7 +86,7 @@ def clean_markdown(md_text: str) -> str:
 
 
 # ──────────────────────────────────────────────
-# OCR ENGINES & DYNAMIC DEGRADATION (D-02, D-03)
+# FIGURAS: RECORTE E LINK NO MARKDOWN
 # ──────────────────────────────────────────────
 def extract_figures(doc, img_subdir: str, safe_name: str, start_index: int = 1,
                     rel_img_dir: str = None) -> tuple:

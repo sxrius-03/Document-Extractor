@@ -4,9 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import config_schema
-from config_schema import (
-    DEFAULT_CONFIG, image_dir_for, resolve_ocr_languages, resolve_tesseract,
-)
+from config_schema import DEFAULT_CONFIG, image_dir_for
 
 
 class TestSchema(unittest.TestCase):
@@ -23,64 +21,11 @@ class TestSchema(unittest.TestCase):
     def test_img_path_is_no_longer_part_of_the_schema(self):
         self.assertNotIn("img_path", DEFAULT_CONFIG)
 
-
-class TestTesseract(unittest.TestCase):
-    def test_configured_path_wins_when_it_exists(self):
-        handle, fake = tempfile.mkstemp(suffix=".exe")
-        os.close(handle)
-        self.addCleanup(os.remove, fake)
-        self.assertEqual(resolve_tesseract({"tesseract_path": fake}), fake)
-
-    def test_falls_back_to_autodetect_when_configured_path_is_gone(self):
-        with patch.object(config_schema, "_autodetect_tesseract",
-                          return_value="C:/found/tesseract.exe"):
-            found = resolve_tesseract({"tesseract_path": "C:/nao/existe.exe"})
-        self.assertEqual(found, "C:/found/tesseract.exe")
-
-    def test_returns_none_when_nothing_is_found(self):
-        with patch.object(config_schema, "_autodetect_tesseract",
-                          return_value=None):
-            self.assertIsNone(resolve_tesseract({"tesseract_path": ""}))
-
-    def test_empty_config_still_autodetects(self):
-        with patch.object(config_schema, "_autodetect_tesseract",
-                          return_value="C:/found/tesseract.exe"):
-            self.assertEqual(resolve_tesseract({}), "C:/found/tesseract.exe")
-
-
-class TestOcrLanguages(unittest.TestCase):
-    def test_auto_joins_every_installed_language(self):
-        with patch.object(config_schema, "installed_languages",
-                          return_value=["eng", "osd", "por"]):
-            self.assertEqual(resolve_ocr_languages({"ocr_language": "auto"}),
-                             "por+eng")
-
-    def test_auto_puts_portuguese_first(self):
-        with patch.object(config_schema, "installed_languages",
-                          return_value=["eng", "por"]):
-            self.assertTrue(
-                resolve_ocr_languages({"ocr_language": "auto"}).startswith("por"))
-
-    def test_osd_is_never_an_ocr_language(self):
-        # osd detecta orientacao e script, nao le texto: passar como idioma
-        # de OCR faz o Tesseract falhar
-        with patch.object(config_schema, "installed_languages",
-                          return_value=["osd", "eng"]):
-            self.assertNotIn("osd", resolve_ocr_languages({"ocr_language": "auto"}))
-
-    def test_explicit_language_is_respected(self):
-        self.assertEqual(resolve_ocr_languages({"ocr_language": "eng"}), "eng")
-
-    def test_auto_with_nothing_installed_falls_back_to_por(self):
-        with patch.object(config_schema, "installed_languages", return_value=[]):
-            self.assertEqual(resolve_ocr_languages({"ocr_language": "auto"}),
-                             "por")
-
-    def test_blank_language_is_treated_as_auto(self):
-        with patch.object(config_schema, "installed_languages",
-                          return_value=["por", "eng"]):
-            self.assertEqual(resolve_ocr_languages({"ocr_language": "  "}),
-                             "por+eng")
+    def test_ocr_keys_are_gone(self):
+        """O OCR de recorte saiu; chave que nao controla nada e configuracao
+        decorativa, que este projeto ja pagou para descobrir."""
+        for key in ("ocr_enabled", "ocr_language", "tesseract_path"):
+            self.assertNotIn(key, DEFAULT_CONFIG)
 
 
 class TestImageDir(unittest.TestCase):

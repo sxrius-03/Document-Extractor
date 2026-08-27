@@ -233,17 +233,6 @@ class TestCli(unittest.TestCase):
         code = batch.main(["--out", self.dir, "--json"], stdout=io.StringIO())
         self.assertNotEqual(code, 0)
 
-    def test_flags_reach_convert_batch(self):
-        with patch.object(batch, "convert_batch", return_value=[]) as conv:
-            batch.main(["a.pdf", "--out", self.dir, "--device", "cpu",
-                        "--threads", "4", "--no-ocr", "--lang", "eng",
-                        "--json"], stdout=io.StringIO())
-        overrides = conv.call_args.kwargs["overrides"]
-        self.assertEqual(overrides["device"], "cpu")
-        self.assertEqual(overrides["num_threads"], 4)
-        self.assertFalse(overrides["ocr_enabled"])
-        self.assertEqual(overrides["ocr_language"], "eng")
-
     def test_progress_flag_streams_ndjson_to_stderr(self):
         """stdout fica so com o resultado final, para o agente parsear de uma
         vez; o progresso corre em stderr, linha a linha."""

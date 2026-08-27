@@ -168,8 +168,6 @@ python -m batch <arquivos ou globs> [opções]
 | `--progress-file <arq>` | grava os eventos NDJSON num arquivo, fluxo limpo |
 | `--device auto\|cpu\|gpu` | aceleração |
 | `--threads <n>` | threads de CPU do pipeline |
-| `--ocr` / `--no-ocr` | liga ou desliga o OCR |
-| `--lang <idioma>` | idioma do OCR, ou `auto` |
 | `--timeout <s>` | teto por arquivo (default 1800) |
 
 **Códigos de saída:** `0` tudo converteu · `1` pelo menos um arquivo falhou ·
@@ -216,7 +214,7 @@ valores **só naquela execução**:
 ```python
 convert_batch(paths, md_dir="C:/saida",
               overrides={"device": "cpu", "num_threads": 4,
-                         "ocr_enabled": True, "ocr_language": "auto"})
+                         "formula_enrichment": False})
 ```
 
 | Chave | Significado |
@@ -224,17 +222,16 @@ convert_batch(paths, md_dir="C:/saida",
 | `device` | `auto` / `cpu` / `gpu`. GPU indisponível cai para CPU com aviso no log. |
 | `num_threads` | Threads de CPU do pipeline Docling. Default: núcleos **físicos** da máquina. Acima disso é SMT, que rende pouco em inferência. |
 | `md_path` | Pasta dos `.md`. As imagens derivam dela; não há caminho separado. |
-| `ocr_enabled` | Liga o OCR das imagens. Desligado, o texto dentro das figuras não é extraído. |
-| `tesseract_path` | Caminho do `tesseract.exe`. Vazio: autodetecção. |
-| `ocr_language` | `auto` combina os idiomas instalados (ex.: `por+eng`); ou um explícito, como `eng`. |
+| `formula_enrichment` | Equações viram LaTeX (`$$...$$`) em vez de `<!-- formula-not-decoded -->`. Baixa um modelo na primeira execução e deixa a conversão mais lenta. |
 
-**Sobre `ocr_language: "auto"`:** o Tesseract não tem detecção automática de
-idioma. O que existe é passar vários numa mesma passada e deixar o motor decidir
-por palavra. `auto` monta essa lista lendo os `.traineddata` instalados, com
-português na frente.
+**Não há OCR.** O texto lido de recortes de figura era ruído e saiu do
+pipeline; o OCR de página do Docling, testado neste corpus, **destruiu** o
+documento (um handout de 154 linhas virou 4, porque a passada de OCR substitui
+a camada de texto que o PDF já tinha). PDF digitalizado, sem camada de texto,
+converte vazio e diz isso em `warnings`.
 
-Se o OCR estiver ligado e o Tesseract não for encontrado, sai um `log` de nível
-`warn` dizendo isso. Silêncio aqui é o que faz alguém achar que o OCR rodou.
+Documento que não produz texto nenhum sai com `success: true` **e** um aviso em
+`warnings`: sem ele, um `.md` vazio passaria por conversão bem sucedida.
 
 Pela mesma razão, **uma conversão que não produz um único caractere também
 avisa** (`warn`, e a mensagem entra em `warnings`). Um PDF digitalizado com o
