@@ -1,0 +1,236 @@
+# Batch API — Document Extractor
+
+Conversão de documentos em Markdown **sem GUI**, para ser acionada por script
+ou por um agente. Nada aqui importa PyQt6: roda sem display, sem Qt instalado
+e sem interação humana.
+
+A GUI (`python main.py`) e esta API compartilham o mesmo motor — mesma extração
+em processo isolado, mesma configuração, mesmos eventos.
+
+---
+
+## Uso rápido
+
+```bash
+python -m batch "C:/docs/*.pdf" --out C:/saida --json
+```
+
+```python
+from batch import convert_batch
+
+resultados = convert_batch(["a.pdf", "b.docx"], md_dir="C:/saida")
+```
+
+Formatos aceitos: `.pdf`, `.docx`, `.pptx`.
+
+Cada documento vira `<nome-do-original>.md` na pasta de destino. As imagens
+recortadas vão para uma subpasta `imagens/` **dentro dessa mesma pasta**, e os
+links no Markdown são relativos — mover a pasta inteira não quebra as figuras.
+
+---
+
+## `convert_batch(...)`
+
+```python
+convert_batch(
+    paths,                    # lista de caminhos
+    md_dir=None,              # destino dos .md; default: md_path do config.json
+    on_event=None,            # callback de progresso (ver abaixo)
+    overrides=None,           # sobrescreve config só nesta execução
+    timeout=1800,             # teto em segundos, POR ARQUIVO
+) -> list[dict]
+```
+
+### Retorno
+
+Uma lista, **na mesma ordem da entrada**, com um dict por arquivo:
+
+```python
+[
+  {"input": "C:/docs/a.pdf", "success": True,
+   "output": "C:/saida/a.md", "error": None},
+  {"input": "C:/docs/b.pdf", "success": False,
+   "output": None, "error": "Worker crashed: std::bad_alloc"},
+]
+```
+
+`error` carrega a mensagem **real** do Docling, do PyTorch ou do sistema de
+arquivos, não um texto genérico. `output` é `None` sempre que `success` é
+`False`.
+
+### Garantias
+
+- **Falha não interrompe o lote.** Um `bad_alloc` na página 300 do terceiro
+  arquivo não custa os outros trinta.
+- **Cada documento roda num processo isolado.** Os modelos do Docling derrubam
+  o processo com segfault e OOM; num lote grande isso vai acontecer, e o
+  isolamento é o que impede de levar o lote junto.
+- **Nada é gravado na configuração.** `md_dir` e `overrides` valem só para
+  aquela execução. Rodar em lote é uso, não reconfiguração: um agente com
+  `--out /tmp/x` não repõe a pasta padrão da GUI.
+- **`timeout` é por arquivo**, não pelo lote. Um documento travado é abandonado
+  e o lote segue.
+- Arquivo inexistente ou de formato não suportado vira uma entrada de falha
+  própria, não um erro que aborta tudo.
+
+---
+
+## Progresso
+
+Passe `on_event` para acompanhar em tempo real. O callback recebe dicts, e
+**todo evento carrega `file`, `index` e `batch_total`** — sem isso, um progresso
+`20/60` no meio de um lote de 40 arquivos não diz de quem é.
+
+| `type` | Quando | Campos além de `file`/`index`/`batch_total` |
+| --- | --- | --- |
+| `file_start` | antes de cada arquivo | — |
+| `log` | mensagem do motor | `level` (`info`/`warn`/`error`), `message` |
+| `progress` | por bloco de páginas | `current` e `total` **de páginas** |
+| `file_done` | ao fim de cada arquivo | `success`, `output`, `error` |
+
+- `index` / `batch_total` → posição **no lote** (arquivo 3 de 40).
+- `current` / `total` no `progress` → posição **dentro do documento** (página
+  40 de 96).
+
+As duas contagens têm chaves separadas de propósito. A primeira versão
+reaproveitava `total` para as duas e destruía o total de páginas do documento.
+
+`file_start` e `file_done` saem **para todo arquivo**, inclusive os recusados
+por formato ou ausência — um agente conta esses eventos para saber que o lote
+andou.
+
+```python
+def acompanhar(evento):
+    if evento["type"] == "file_start":
+        print(f"[{evento['index']}/{evento['batch_total']}] {evento['file']}")
+    elif evento["type"] == "file_done":
+        print("   ", "ok" if evento["success"] else evento["error"])
+
+convert_batch(caminhos, md_dir="C:/saida", on_event=acompanhar)
+```
+
+**Progresso só existe por bloco em PDF de mais de 20 páginas.** Abaixo disso o
+motor não fatia o documento, e o progresso vai de 0 direto a 100 no fim.
+
+---
+
+## CLI
+
+```
+python -m batch <arquivos ou globs> [opções]
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--out <pasta>` | destino dos `.md` (default: `md_path` do `config.json`) |
+| `--json` | imprime o resultado final como JSON no **stdout** |
+| `--progress` | transmite os eventos como **NDJSON no stderr**, um por linha |
+| `--progress-file <arq>` | grava os eventos NDJSON num arquivo, fluxo limpo |
+| `--device auto\|cpu\|gpu` | aceleração |
+| `--threads <n>` | threads de CPU do pipeline |
+| `--ocr` / `--no-ocr` | liga ou desliga o OCR |
+| `--lang <idioma>` | idioma do OCR, ou `auto` |
+| `--timeout <s>` | teto por arquivo (default 1800) |
+
+**Códigos de saída:** `0` tudo converteu · `1` pelo menos um arquivo falhou ·
+`2` nenhum arquivo de entrada encontrado.
+
+### Por que stdout e stderr separados
+
+Com `--json --progress`, o **stdout** fica só com o array final (o agente
+parseia de uma vez, no fim) e o **stderr** recebe uma linha JSON por evento (o
+agente lê incrementalmente, enquanto roda). Misturar os dois obrigaria o
+consumidor a separar progresso de resultado no mesmo fluxo.
+
+```bash
+python -m batch "C:/docs/*.pdf" --out C:/saida --json --progress \
+  1>resultado.json 2>eventos.ndjson
+```
+
+> **O stderr não é só nosso.** O Docling escreve a própria barra de progresso
+> (`Loading weights: 100%|###...`) direto no stderr, então o fluxo de
+> `--progress` tem linhas que não são JSON no meio. Quem consome **precisa
+> pular linha que não parseia**, ou usar `--progress-file`, que recebe só os
+> nossos eventos:
+>
+> ```bash
+> python -m batch "C:/docs/*.pdf" --out C:/saida --json >   --progress-file eventos.ndjson 1>resultado.json
+> ```
+
+Sem `--json`, a saída é uma linha legível por arquivo. Sem `--progress` e sem
+`--json`, o andamento aparece em texto no stderr.
+
+### Globs
+
+O shell do Windows não expande curingas, então a CLI expande por conta própria
+(`*`, `?`, `[]`). Um caminho literal segue adiante mesmo se não existir, para
+virar uma entrada de falha nomeada em vez de um erro genérico do lote.
+
+---
+
+## Configuração
+
+A API lê o mesmo `config.json` da GUI. `overrides` (ou as flags da CLI) mudam
+valores **só naquela execução**:
+
+```python
+convert_batch(paths, md_dir="C:/saida",
+              overrides={"device": "cpu", "num_threads": 4,
+                         "ocr_enabled": True, "ocr_language": "auto"})
+```
+
+| Chave | Significado |
+| --- | --- |
+| `device` | `auto` / `cpu` / `gpu`. GPU indisponível cai para CPU com aviso no log. |
+| `num_threads` | Threads de CPU do pipeline Docling. Default: núcleos **físicos** da máquina. Acima disso é SMT, que rende pouco em inferência. |
+| `md_path` | Pasta dos `.md`. As imagens derivam dela; não há caminho separado. |
+| `ocr_enabled` | Liga o OCR das imagens. Desligado, o texto dentro das figuras não é extraído. |
+| `tesseract_path` | Caminho do `tesseract.exe`. Vazio: autodetecção. |
+| `ocr_language` | `auto` combina os idiomas instalados (ex.: `por+eng`); ou um explícito, como `eng`. |
+
+**Sobre `ocr_language: "auto"`:** o Tesseract não tem detecção automática de
+idioma. O que existe é passar vários numa mesma passada e deixar o motor decidir
+por palavra. `auto` monta essa lista lendo os `.traineddata` instalados, com
+português na frente.
+
+Se o OCR estiver ligado e o Tesseract não for encontrado, sai um `log` de nível
+`warn` dizendo isso. Silêncio aqui é o que faz alguém achar que o OCR rodou.
+
+---
+
+## Exemplo completo
+
+```python
+from batch import convert_batch
+
+def acompanhar(evento):
+    if evento["type"] == "file_start":
+        print(f"[{evento['index']}/{evento['batch_total']}] {evento['file']}")
+    elif evento["type"] == "log" and evento["level"] != "info":
+        print(f"   {evento['level']}: {evento['message']}")
+
+resultados = convert_batch(
+    ["C:/docs/artigo.pdf", "C:/docs/aula.pptx"],
+    md_dir="C:/saida",
+    on_event=acompanhar,
+    overrides={"device": "gpu", "num_threads": 8},
+)
+
+falhas = [r for r in resultados if not r["success"]]
+print(f"{len(resultados) - len(falhas)} de {len(resultados)} converteram")
+for falha in falhas:
+    print("FALHOU", falha["input"], "->", falha["error"])
+```
+
+---
+
+## Limites conhecidos
+
+- **Um documento por vez.** Não há paralelismo entre arquivos: o paralelismo
+  está dentro do Docling, via `num_threads`, e duas extrações simultâneas
+  disputariam a mesma VRAM.
+- **Não há retomada.** Um lote interrompido recomeça do zero; nada marca o que
+  já foi convertido. Reexecutar sobrescreve os `.md` existentes.
+- **Sem cancelamento.** A GUI tem botão de cancelar; a API só tem `timeout`.
+- **`.sdocx` / `.spd` (Samsung Notes) ainda não são aceitos.** Formato já
+  investigado e especificado, implementação pendente.

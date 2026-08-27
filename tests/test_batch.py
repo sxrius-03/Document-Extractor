@@ -94,7 +94,9 @@ class TestConvertBatch(unittest.TestCase):
         with patch.object(batch, "_run_one", side_effect=fake):
             batch.convert_batch([self._make("a.pdf")], md_dir=self.dir,
                                 on_event=seen.append)
-        self.assertEqual(len(seen), 1)
+        logs = [e for e in seen if e["type"] == "log"]
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["message"], "oi")
 
     def test_output_dir_is_created_when_missing(self):
         target = os.path.join(self.dir, "novo", "fundo")
@@ -102,6 +104,65 @@ class TestConvertBatch(unittest.TestCase):
                           return_value={"success": True, "text": "# t"}):
             batch.convert_batch([self._make("a.pdf")], md_dir=target)
         self.assertTrue(os.path.exists(os.path.join(target, "a.md")))
+
+    def test_emits_file_start_and_file_done_around_each_file(self):
+        seen = []
+        with patch.object(batch, "_run_one",
+                          return_value={"success": True, "text": "# t"}):
+            batch.convert_batch([self._make("a.pdf"), self._make("b.pdf")],
+                                md_dir=self.dir, on_event=seen.append)
+        kinds = [e["type"] for e in seen]
+        self.assertEqual(kinds.count("file_start"), 2)
+        self.assertEqual(kinds.count("file_done"), 2)
+
+    def test_batch_events_carry_the_position_in_the_queue(self):
+        seen = []
+        with patch.object(batch, "_run_one",
+                          return_value={"success": True, "text": "# t"}):
+            batch.convert_batch([self._make("a.pdf"), self._make("b.pdf")],
+                                md_dir=self.dir, on_event=seen.append)
+        starts = [e for e in seen if e["type"] == "file_start"]
+        self.assertEqual([e["index"] for e in starts], [1, 2])
+        self.assertTrue(all(e["batch_total"] == 2 for e in starts))
+
+    def test_worker_events_are_tagged_with_the_file_they_belong_to(self):
+        """Sem isto, um progresso 20/60 no meio do lote nao diz de quem e."""
+        seen = []
+        pdf = self._make("a.pdf")
+
+        def fake(path, on_event=None, **kwargs):
+            on_event({"type": "progress", "current": 20, "total": 60})
+            return {"success": True, "text": "# t"}
+
+        with patch.object(batch, "_run_one", side_effect=fake):
+            batch.convert_batch([pdf], md_dir=self.dir, on_event=seen.append)
+        progress = [e for e in seen if e["type"] == "progress"]
+        self.assertEqual(progress[0]["file"], pdf)
+        self.assertEqual(progress[0]["index"], 1)
+        # o total de PAGINAS do worker sobrevive ao carimbo do lote
+        self.assertEqual(progress[0]["current"], 20)
+        self.assertEqual(progress[0]["total"], 60)
+        self.assertEqual(progress[0]["batch_total"], 1)
+
+    def test_file_done_reports_the_outcome(self):
+        seen = []
+        with patch.object(batch, "_run_one",
+                          return_value={"success": False, "error": "boom"}):
+            batch.convert_batch([self._make("a.pdf")], md_dir=self.dir,
+                                on_event=seen.append)
+        done = [e for e in seen if e["type"] == "file_done"][0]
+        self.assertFalse(done["success"])
+        self.assertIn("boom", done["error"])
+
+    def test_an_unsupported_file_still_reports_start_and_done(self):
+        """O agente conta eventos para saber que o lote andou; pular um
+        arquivo em silencio quebraria essa contagem."""
+        seen = []
+        batch.convert_batch([self._make("notas.txt")], md_dir=self.dir,
+                            on_event=seen.append)
+        kinds = [e["type"] for e in seen]
+        self.assertIn("file_start", kinds)
+        self.assertIn("file_done", kinds)
 
     def test_batch_never_rewrites_the_saved_config(self):
         """Um lote do agente com --out nao pode repontar a pasta padrao da
@@ -182,6 +243,25 @@ class TestCli(unittest.TestCase):
         self.assertEqual(overrides["num_threads"], 4)
         self.assertFalse(overrides["ocr_enabled"])
         self.assertEqual(overrides["ocr_language"], "eng")
+
+    def test_progress_flag_streams_ndjson_to_stderr(self):
+        """stdout fica so com o resultado final, para o agente parsear de uma
+        vez; o progresso corre em stderr, linha a linha."""
+        err = io.StringIO()
+
+        def fake(paths, **kwargs):
+            kwargs["on_event"]({"type": "file_start", "file": "a.pdf",
+                                "index": 1, "batch_total": 1})
+            return [{"input": "a.pdf", "success": True, "output": "a.md",
+                     "error": None}]
+
+        with patch.object(batch, "convert_batch", side_effect=fake):
+            out = io.StringIO()
+            batch.main(["a.pdf", "--out", self.dir, "--json", "--progress"],
+                       stdout=out, stderr=err)
+        lines = [line for line in err.getvalue().splitlines() if line.strip()]
+        self.assertEqual(json.loads(lines[0])["type"], "file_start")
+        self.assertTrue(json.loads(out.getvalue())[0]["success"])
 
     def test_glob_is_expanded(self):
         pdf = os.path.join(self.dir, "doc.pdf")

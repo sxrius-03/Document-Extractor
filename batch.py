@@ -86,28 +86,54 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
     if target_dir:
         os.makedirs(target_dir, exist_ok=True)
 
+    total = len(paths)
     results = []
-    for path in paths:
+
+    def emit(event):
+        if on_event is not None:
+            on_event(event)
+
+    def finish(path, index, entry):
+        """Todo arquivo termina com file_done, inclusive os recusados: o
+        agente conta eventos para saber que o lote andou."""
+        results.append(entry)
+        emit({"type": "file_done", "file": path, "index": index,
+              "batch_total": total, "success": entry["success"],
+              "output": entry["output"], "error": entry["error"]})
+
+    for index, path in enumerate(paths, start=1):
+        emit({"type": "file_start", "file": path, "index": index,
+              "batch_total": total})
+
         if not os.path.isfile(path):
-            results.append({"input": path, "success": False, "output": None,
-                            "error": f"Arquivo nao encontrado: {path}"})
+            finish(path, index, {
+                "input": path, "success": False, "output": None,
+                "error": f"Arquivo nao encontrado: {path}"})
             continue
 
         extension = os.path.splitext(path)[1].lower()
         if extension not in SUPPORTED_EXTENSIONS:
-            results.append({
+            finish(path, index, {
                 "input": path, "success": False, "output": None,
-                "error": f"Formato nao suportado: {extension or '(sem extensao)'}",
-            })
+                "error": f"Formato nao suportado: {extension or '(sem extensao)'}"})
             continue
 
-        outcome = _run_one(path, on_event=on_event, config_override=cfg,
+        def tag(event, _path=path, _index=index):
+            """Carimba de quem e o evento: um progresso 20/60 no meio de um
+            lote de 40 arquivos, sozinho, nao diz nada.
+
+            A posicao no lote usa chaves proprias. Reaproveitar "total" aqui
+            destruia o total de PAGINAS que o worker manda no progress.
+            """
+            emit({**event, "file": _path, "index": _index,
+                  "batch_total": total})
+
+        outcome = _run_one(path, on_event=tag, config_override=cfg,
                            timeout=timeout)
         if not outcome.get("success"):
-            results.append({
+            finish(path, index, {
                 "input": path, "success": False, "output": None,
-                "error": outcome.get("error") or "Falha sem mensagem",
-            })
+                "error": outcome.get("error") or "Falha sem mensagem"})
             continue
 
         destination = target_dir or os.path.dirname(os.path.abspath(path))
@@ -119,12 +145,13 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                 handle.write(outcome.get("text") or "")
         except OSError as error:
             # preserva a mensagem real do sistema de arquivos
-            results.append({"input": path, "success": False, "output": None,
-                            "error": f"Erro ao salvar {target}: {error}"})
+            finish(path, index, {
+                "input": path, "success": False, "output": None,
+                "error": f"Erro ao salvar {target}: {error}"})
             continue
 
-        results.append({"input": path, "success": True, "output": target,
-                        "error": None})
+        finish(path, index, {"input": path, "success": True,
+                             "output": target, "error": None})
     return results
 
 
@@ -142,8 +169,9 @@ def _expand(patterns):
     return paths
 
 
-def main(argv=None, stdout=None):
+def main(argv=None, stdout=None, stderr=None):
     stdout = stdout or sys.stdout
+    stderr = stderr or sys.stderr
     parser = argparse.ArgumentParser(
         prog="batch",
         description="Converte documentos em Markdown, sem GUI.")
@@ -159,13 +187,18 @@ def main(argv=None, stdout=None):
     parser.add_argument("--no-ocr", dest="ocr", action="store_false")
     parser.add_argument("--json", action="store_true",
                         help="saida legivel por maquina")
+    parser.add_argument("--progress", action="store_true",
+                        help="transmite eventos NDJSON no stderr enquanto roda")
+    parser.add_argument("--progress-file", dest="progress_file",
+                        help="grava os eventos NDJSON neste arquivo; fluxo "
+                             "limpo, sem a barra do Docling no meio")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     args = parser.parse_args(argv)
 
     paths = _expand(args.inputs)
     if not paths:
         # falha fechada: lote vazio e erro, nao sucesso silencioso
-        print("Nenhum arquivo de entrada encontrado.", file=sys.stderr)
+        print("Nenhum arquivo de entrada encontrado.", file=stderr)
         return 2
 
     overrides = {
@@ -175,14 +208,40 @@ def main(argv=None, stdout=None):
         "ocr_language": args.lang,
     }
 
+    def stream_ndjson(event):
+        # uma linha por evento: o agente le incrementalmente, sem esperar o
+        # lote inteiro fechar
+        print(json.dumps(event, ensure_ascii=False), file=stderr, flush=True)
+
     def echo(event):
         if event.get("type") == "log":
-            print(f"[{event.get('level')}] {event.get('message')}",
-                  file=sys.stderr)
+            print(f"[{event.get('level')}] {event.get('message')}", file=stderr)
+        elif event.get("type") == "file_start":
+            print(f"[{event['index']}/{event['total']}] {event['file']}",
+                  file=stderr)
 
-    results = convert_batch(paths, md_dir=args.md_dir,
-                            on_event=None if args.json else echo,
-                            overrides=overrides, timeout=args.timeout)
+    progress_handle = None
+    if args.progress_file:
+        progress_handle = open(args.progress_file, "w", encoding="utf-8")
+
+        def write_ndjson(event):
+            print(json.dumps(event, ensure_ascii=False),
+                  file=progress_handle, flush=True)
+
+        listener = write_ndjson
+    elif args.progress:
+        listener = stream_ndjson
+    elif args.json:
+        listener = None
+    else:
+        listener = echo
+
+    try:
+        results = convert_batch(paths, md_dir=args.md_dir, on_event=listener,
+                                overrides=overrides, timeout=args.timeout)
+    finally:
+        if progress_handle is not None:
+            progress_handle.close()
 
     if args.json:
         json.dump(results, stdout, ensure_ascii=False, indent=2)
