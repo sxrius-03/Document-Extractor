@@ -2,6 +2,7 @@ import os
 import re
 import sys
 import logging
+import unicodedata
 from PIL import Image as PILImage
 
 # Initialize logging for the engine utilities
@@ -109,11 +110,47 @@ def sanitize_filename(name: str) -> str:
     return name.strip('_ ')
 
 
+# Acentos que PDFs de LaTeX escrevem como glifo separado, e o combinante
+# equivalente. O PDF nao contem a letra composta: recompor aqui e a unica
+# chance de "fun¸ c˜ ao" virar "função".
+_SPACING_ACCENTS = {
+    "´": "́",  # acute
+    "ˊ": "́",
+    "ˋ": "̀",  # grave
+    "˜": "̃",  # tilde
+    "¸": "̧",  # cedilla
+    "ˆ": "̂",  # circumflex
+    "¨": "̈",  # diaeresis
+    "ˇ": "̌",  # caron
+}
+
+# LaTeX poe o acento sobre o i SEM pingo; U+0131 + combinante nao tem forma
+# composta em Unicode, entao a base volta a ser i antes de normalizar.
+_DOTLESS = {"ı": "i", "ȷ": "j"}
+
+_ACCENT_PATTERN = re.compile(
+    "([" + "".join(_SPACING_ACCENTS) + r"])[ 	]?([A-Za-zıȷ])")
+
+
+def repair_diacritics(text: str) -> str:
+    """Recompoe acento solto + letra numa unica letra acentuada.
+
+    O espaco entre o acento e a letra some (era artefato do glifo), mas o
+    espaco ANTES do acento fica: em "A ´ e o dominio" o "´ e" e a palavra
+    "e" inteira, e juntar produziria "Ae".
+    """
+    def compose(match):
+        base = _DOTLESS.get(match.group(2), match.group(2))
+        return unicodedata.normalize("NFC", base + _SPACING_ACCENTS[match.group(1)])
+    return _ACCENT_PATTERN.sub(compose, text)
+
+
 def clean_markdown(md_text: str) -> str:
     """Clean markdown post-extraction to remove floating numbers and control characters."""
     md_text = re.sub(r'^\s*\d{1,3}\s*$', '', md_text, flags=re.MULTILINE)
     md_text = re.sub(r'\n{4,}', '\n\n\n', md_text)
     md_text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', md_text)
+    md_text = repair_diacritics(md_text)
     return md_text.strip()
 
 

@@ -169,3 +169,37 @@ class TestExtractionUtils(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDiacriticRepair(unittest.TestCase):
+    """PDFs gerados por LaTeX escrevem o acento como GLIFO SEPARADO.
+
+    "funcao" sai do Docling como "fun" + U+00B8 + espaco + "c" + U+02DC +
+    espaco + "ao". Nao e bug do Docling nem de encoding de leitura: o PDF nao
+    tem a letra composta em lugar nenhum. Recompor e trabalho de pos-processo.
+    """
+
+    def test_cedilla_and_tilde_compose_into_the_word(self):
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("fun\u00b8 c\u02dc ao"), "fun\u00e7\u00e3o")
+
+    def test_acute_over_dotless_i(self):
+        """LaTeX usa i sem pingo debaixo do acento; NFC nao compoe U+0131."""
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("dom\u00b4 \u0131nio"), "dom\u00ednio")
+
+    def test_standalone_accent_keeps_the_word_break(self):
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("A \u00b4 e o dom\u00ednio"),
+                         "A \u00e9 o dom\u00ednio")
+
+    def test_circumflex_composes(self):
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("ex\u02c6 encia"), "ex\u00eancia")
+
+    def test_untouched_when_there_is_nothing_to_repair(self):
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("funcao ja correta"), "funcao ja correta")
+
+    def test_clean_markdown_repairs_diacritics(self):
+        self.assertIn("Fun\u00e7\u00e3o", clean_markdown("## Fun\u00b8 c\u02dc ao"))
