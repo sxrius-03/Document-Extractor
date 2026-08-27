@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **CONCLUIDO em 27-08-2026.** 86 testes verdes. Ver "Desvios" no fim.
+
 **Goal:** Aplicar uma folha QSS coesa (paleta SaaS industrial, tipografia e estados de hover) sobre a UI ja funcional, sem tocar em logica.
 
 **Architecture:** Um modulo `theme.py` guarda os tokens de cor/espacamento em Python e monta a QSS por f-string; `assets/app.qss` nao existe como arquivo solto porque uma folha estatica nao consegue derivar tons a partir de um token. `main()` aplica a folha uma vez no `QApplication`, depois do `setStyle("Fusion")` — a ordem importa: o estilo base sobrescreve QSS aplicada antes dele.
@@ -31,7 +33,7 @@
 **Interfaces:**
 - Produces: `TOKENS: dict`, `build_stylesheet() -> str`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_theme.py
@@ -68,12 +70,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_theme -v`
 Expected: FAIL com `ModuleNotFoundError: No module named 'theme'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 ```python
 # theme.py
@@ -178,12 +180,12 @@ def build_stylesheet():
     """.strip()
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_theme -v`
 Expected: 5 tests, OK
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add theme.py tests/test_theme.py
@@ -201,7 +203,7 @@ git commit -m "feat(theme): design tokens and QSS builder"
 **Interfaces:**
 - Consumes: `build_stylesheet()`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # acrescentar a tests/test_theme.py
@@ -219,12 +221,12 @@ class TestThemeApplied(unittest.TestCase):
         self.assertIn("QPushButton:hover", app.styleSheet())
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_theme -v`
 Expected: FAIL com `AttributeError: module 'main' has no attribute 'build_stylesheet'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 Em `main.py`, importar e aplicar **depois** do `setStyle`:
 
@@ -240,12 +242,12 @@ def main():
     sys.exit(app.exec())
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_theme -v`
 Expected: 6 tests, OK
 
-- [ ] **Step 5: Conferir o resultado com os olhos**
+- [x] **Step 5: Conferir o resultado com os olhos**
 
 Run: script que instancia `MainWindow` com a folha aplicada, popula a fila com
 duas linhas fake e salva `QWidget.grab()` num PNG. Abrir o PNG.
@@ -253,12 +255,12 @@ Expected: grupos com borda arredondada, tabela com header discreto, console
 monoespacado, barra de progresso com o accent. Um teste verde que ninguem
 olhou nao e verificacao visual.
 
-- [ ] **Step 6: Rodar a suite inteira**
+- [x] **Step 6: Rodar a suite inteira**
 
 Run: `python -m unittest discover -s tests`
 Expected: tudo verde — estilo nao pode ter mudado comportamento
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add main.py tests/test_theme.py
@@ -280,3 +282,49 @@ git commit -m "feat(theme): apply the stylesheet on the application"
 1. Paleta e tipografia coesas em toda a UI. (DES-01)
 2. Estados de hover distintos em botao, tabela e campo.
 3. Zero mudanca de comportamento.
+
+---
+
+## Desvios da execucao
+
+**1. A paleta do plano era o reflexo de categoria.** `#1c1f24` com accent azul
+`#3f7fd4` e exatamente o dark SaaS que toda ferramenta de dev usa. Substituida
+por ambar (hue 60, da semente do Impeccable) sobre neutro quase acromatico,
+com a cor da marca no accent e nao na superficie.
+
+**2. Tema escuro foi confirmado com o Eduardo, nao assumido.** O `CLAUDE.md`
+do ecossistema manda validar claro vs escuro antes de escolher. A cena que
+decidiu esta em `PRODUCT.md`: sessao noturna longa, luz apagada.
+
+**3. `PRODUCT.md` e `DESIGN.md` criados.** O Impeccable exige o primeiro e
+bloqueia sem ele. Derivados da spec existente em vez de entrevista, por opcao
+do Eduardo.
+
+**4. Teste `test_no_unresolved_placeholder` estava errado no plano.** Assertava
+`"{" not in qss` — mas QSS e sintaxe CSS, cheia de chaves. Trocado por regex
+que procura placeholder de f-string nao resolvido (`{nome_do_token}`).
+
+**5. Tres defeitos de layout que so o screenshot pegou.** Nome de arquivo
+truncado (`setStretchLastSection` dava o espaco ao Status), botao primario em
+largura total (ambar dominando a tela em vez de marcar acao) e setas do
+`QSpinBox` como caixas vazias.
+
+**6. Task 3 alem do plano: cor por status na fila.** `Failed` vermelho,
+`Running` ambar, `Done` tinta normal, `Queued` mudo. Sem verde: concluir e o
+esperado, nao conquista. Serve o principio "estado antes de estetica".
+
+## Evidencia
+
+- 86 testes, `OK`.
+- Contraste calculado no proprio teste, nao estimado: todos os pares passam,
+  o mais apertado sendo `log_error` sobre `surface` em 5.72:1.
+- Tres screenshots conferidos a olho ao longo da iteracao — o primeiro e que
+  revelou os defeitos de layout.
+
+## Pendente
+
+- Emoji nos titulos de grupo (📁 ⚙️ 🔍) vem da decisao D-03 da Fase 4. Contraria
+  o "sem icone decorativo" do `DESIGN.md`; mantidos por serem decisao travada
+  do Eduardo, nao removidos por conta propria.
+- Sem botao de cancelar na UI (`ExtractionRunner.cancel()` existe e tem teste).
+- Estado vazio da fila e area morta: nao ha texto ensinando a arrastar arquivos.
