@@ -13,6 +13,7 @@ em processo isolado, mesma configuração, mesmos eventos.
 
 ```bash
 python -m batch "C:/docs/*.pdf" --out C:/saida --json
+python -m batch "C:/materiais/Calculo I" --out "C:/saida/Calculo I"   # pasta inteira
 ```
 
 ```python
@@ -35,6 +36,36 @@ marcadores e um aviso em `warnings`.
 Cada documento vira `<nome-do-original>.md` na pasta de destino. As imagens
 recortadas vão para uma subpasta `imagens/` **dentro dessa mesma pasta**, e os
 links no Markdown são relativos — mover a pasta inteira não quebra as figuras.
+
+### Pastas: a árvore de entrada se repete na saída
+
+Passar uma **pasta** (na CLI, arrastando na fila da GUI ou pelo botão
+"Adicionar pasta") enfileira recursivamente todos os arquivos suportados de
+dentro dela, subpastas incluídas. Cada `.md` guarda o subcaminho que o
+original tinha, e as imagens de cada arquivo ficam na subpasta `imagens/`
+daquele mesmo nível:
+
+```
+entrada/                          saída/
+  Unidade I/aula.pdf      →         Unidade I/aula.md
+                                    Unidade I/imagens/aula_extracted/...
+  Unidade II/sub/lista.pdf →        Unidade II/sub/lista.md
+```
+
+Achatar tudo numa pasta só destruiria a organização já existente e faria dois
+"Handout 001" de unidades diferentes colidirem pelo nome.
+
+Na API, `expand_inputs` transforma pastas e globs em pares `(caminho, raiz)`, e
+é a raiz que define o espelho:
+
+```python
+from batch import convert_batch, expand_inputs
+
+convert_batch(expand_inputs(["C:/materiais/Calculo I"]),
+              md_dir="C:/saida/Calculo I")
+```
+
+Arquivo avulso (sem raiz) continua caindo direto no destino, como sempre caiu.
 
 ---
 

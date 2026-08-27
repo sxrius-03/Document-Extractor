@@ -55,6 +55,16 @@ Absolute path to the directory where extracted figure images are saved.
 
 ---
 
+### `formula_enrichment`
+
+Liga o enriquecimento de fórmula do Docling (`do_formula_enrichment`). Com ele
+desligado, **toda equação vira `<!-- formula-not-decoded -->` no Markdown** —
+material de matemática perde exatamente a parte que importa. Ligado (padrão),
+as equações saem como LaTeX entre `$$`.
+
+Custo: baixa um modelo (`CodeFormulaV2`) na primeira execução e deixa a
+conversão mais lenta. O painel expõe a opção como "Formulas em LaTeX".
+
 ### `num_threads`
 
 Number of CPU threads allocated to the Docling pipeline.
