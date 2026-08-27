@@ -1,6 +1,5 @@
 # Getting Started — Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 This guide walks you through installing and running Document Extractor for the first time.
 

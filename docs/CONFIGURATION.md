@@ -1,6 +1,5 @@
 # Configuration Reference — Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 Configuration is stored in `config.json` at the project root. The file is read by `engines/parser.py::load_config()` at extraction time and written by `save_config()`.
 

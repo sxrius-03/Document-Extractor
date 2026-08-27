@@ -1,6 +1,5 @@
 # Architecture — Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 ## Overview
 

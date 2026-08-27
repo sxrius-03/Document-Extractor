@@ -1,6 +1,5 @@
 # Testing — Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 ## Overview
 

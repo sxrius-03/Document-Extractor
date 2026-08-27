@@ -1,6 +1,5 @@
 # Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), and Excel (`.xlsx`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
 

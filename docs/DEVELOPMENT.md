@@ -1,6 +1,5 @@
 # Development Guide — Document Extractor
 
-<!-- GSD-DOCS:generated -->
 
 This document covers the developer workflow: project layout, environment setup, adding new engines, and the conventions used throughout the codebase.
 

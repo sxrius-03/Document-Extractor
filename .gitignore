@@ -26,12 +26,11 @@ env/
 dev/
 uploads/
 
-# --- GSD and Scratch ---
+# --- Agent Scratch ---
 .agent/
 scratch/
 graphify-out/
 .antigravitycli/
-.planning/
 
 # --- Testes ---
 .pytest_cache/
