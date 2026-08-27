@@ -321,10 +321,20 @@ esperado, nao conquista. Serve o principio "estado antes de estetica".
 - Tres screenshots conferidos a olho ao longo da iteracao — o primeiro e que
   revelou os defeitos de layout.
 
-## Pendente
+## Pendencias fechadas depois (commit `068667d`)
 
-- Emoji nos titulos de grupo (📁 ⚙️ 🔍) vem da decisao D-03 da Fase 4. Contraria
-  o "sem icone decorativo" do `DESIGN.md`; mantidos por serem decisao travada
-  do Eduardo, nao removidos por conta propria.
-- Sem botao de cancelar na UI (`ExtractionRunner.cancel()` existe e tem teste).
-- Estado vazio da fila e area morta: nao ha texto ensinando a arrastar arquivos.
+- **Botao de cancelar.** Mutuamente exclusivo com `Processar fila`; o par de
+  botoes e o proprio indicador de que ha extracao rodando. Cancelar para a
+  fila onde esta, ao contrario de um erro, que faz a fila avancar. A linha
+  vira `Canceled` em ambar, e processar de novo devolve as canceladas para
+  `Queued`.
+- **Estado vazio da fila.** `Arraste PDF, DOCX ou PPTX aqui`, pintado no
+  `paintEvent` do viewport.
+- **Emoji nos titulos de grupo.** Confirmados pelo Eduardo. Quem estava errado
+  era o `DESIGN.md`: a regra virou "sem icone decorativo em botao ou
+  controle", e os tres emoji ganharam secao propria explicando por que sao
+  ancora de grupo e nao decoracao.
+
+Evidencia: 101 testes verdes; testes provados quebrando o codigo de proposito
+(remover o reset dos botoes derruba 1, trocar a mensagem vazia por "Nada aqui"
+derruba 2); screenshots dos estados vazio, rodando e cancelado conferidos.
