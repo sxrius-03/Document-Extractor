@@ -6,6 +6,9 @@ A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), E
 ## Features
 
 - **Multi-format support** — PDF, DOCX, PPTX, XLSX
+- **Whole folders in, same tree out** — drop a folder (or pass one to the CLI) and every supported file inside it, subfolders included, is converted into a mirrored output tree
+- **Formulas as LaTeX** — equations come out as `$$...$$` instead of being dropped
+- **LaTeX accents repaired** — PDFs that store accents as separate glyphs ("fun¸ c˜ oes") are recomposed into real words ("funções")
 - **Hardware-accelerated extraction** — CUDA GPU or CPU (auto-detected)
 - **OCR pipeline** — EasyOCR + Tesseract fallback for inline formulas and scanned text
 - **Chunked PDF processing** — handles large documents (>20 pages) without OOM errors
