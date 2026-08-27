@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **CONCLUIDO em 27-08-2026.** 61 testes verdes. Ver "Desvios" no fim.
+
 **Goal:** Preencher o painel direito com uma fila de arquivos por drag-and-drop, rodar a extracao num processo isolado e transmitir log e progresso para a GUI em tempo real, sem travar o event loop.
 
 **Architecture:** Tres pecas novas, cada uma num arquivo proprio. `queue_table.py` e um `QTableWidget` subclassado que aceita drop de arquivos suportados. `engines/parser.py` ganha um callback opcional `on_event` que `parser_worker` conecta na fila do `multiprocessing`, transformando o protocolo de "um resultado no fim" em mensagens tagueadas ao longo da execucao (D-4 da spec). `pipeline.py` orquestra: spawna o processo, drena a fila com `get_nowait()` num `QTimer` de 100ms e emite sinais Qt — sem `QThread`, sem `join()` bloqueante (D-5).
@@ -34,7 +36,7 @@ Esta e a costura testavel do drag-and-drop: simular um `QDropEvent` completo e
 fragil e testa mais o Qt do que o nosso codigo. A decisao que **e** nossa —
 quais URLs viram linhas na fila — sai numa funcao pura.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_queue_table.py
@@ -71,12 +73,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar o teste e ver falhar**
+- [x] **Step 2: Rodar o teste e ver falhar**
 
 Run: `python -m unittest tests.test_queue_table -v`
 Expected: FAIL com `ModuleNotFoundError: No module named 'queue_table'`
 
-- [ ] **Step 3: Implementar o minimo**
+- [x] **Step 3: Implementar o minimo**
 
 ```python
 # queue_table.py
@@ -97,12 +99,12 @@ def supported_paths(urls):
     return paths
 ```
 
-- [ ] **Step 4: Rodar o teste e ver passar**
+- [x] **Step 4: Rodar o teste e ver passar**
 
 Run: `python -m unittest tests.test_queue_table -v`
 Expected: 4 tests, OK
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add queue_table.py tests/test_queue_table.py
@@ -121,7 +123,7 @@ git commit -m "feat(queue): add supported file filter for the drop queue"
 - Consumes: `supported_paths`
 - Produces: `QueueTable(QTableWidget)` com `files_dropped = pyqtSignal(list)`, `add_files(paths)`, `set_status(row, status)`, `file_paths() -> list[str]`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # acrescentar a tests/test_queue_table.py
@@ -168,12 +170,12 @@ class TestQueueTable(unittest.TestCase):
         self.assertTrue(self.table.acceptDrops())
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_queue_table -v`
 Expected: FAIL com `ImportError: cannot import name 'QueueTable'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 ```python
 # acrescentar a queue_table.py
@@ -243,12 +245,12 @@ class QueueTable(QTableWidget):
         return list(self._paths)
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_queue_table -v`
 Expected: 11 tests, OK
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add queue_table.py tests/test_queue_table.py
@@ -271,7 +273,7 @@ Hoje `parser_worker` poe **um** dict no fim. GUI-05 exige stream. O menor
 caminho e um callback opcional: quem nao passa `on_event` nao muda de
 comportamento, e os testes existentes continuam valendo.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_parser_events.py
@@ -320,12 +322,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_parser_events -v`
 Expected: FAIL — `parse_document() got an unexpected keyword argument 'on_event'`
 
-- [ ] **Step 3: Implementar o callback e o protocolo**
+- [x] **Step 3: Implementar o callback e o protocolo**
 
 Assinatura de `parse_document` (linha 210):
 
@@ -371,17 +373,17 @@ def parser_worker(file_path, queue):
 `queue.put` serve direto de `on_event`: os eventos ja sao dicts de primitivos,
 picklaveis. `{"type": "result"}` e o unico terminador.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_parser_events -v`
 Expected: 4 tests, OK
 
-- [ ] **Step 5: Rodar a suite inteira — o contrato antigo nao pode quebrar**
+- [x] **Step 5: Rodar a suite inteira — o contrato antigo nao pode quebrar**
 
 Run: `python -m unittest discover -s tests`
 Expected: todos os testes anteriores continuam passando (`on_event` e opcional)
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add engines/parser.py tests/test_parser_events.py
@@ -399,7 +401,7 @@ git commit -m "feat(parser): stream tagged log/progress events from the worker"
 **Interfaces:**
 - Produces: `LogConsole(QPlainTextEdit)` com `append_event(event)`, `is_scroll_locked() -> bool`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_log_console.py
@@ -444,12 +446,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_log_console -v`
 Expected: FAIL com `ModuleNotFoundError: No module named 'log_console'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 ```python
 # log_console.py
@@ -493,12 +495,12 @@ class LogConsole(QPlainTextEdit):
 `html.escape` nao e detalhe: o nome do arquivo e a mensagem de erro do Docling
 entram aqui e um `<` solto comeria a linha inteira do log.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_log_console -v`
 Expected: 6 tests, OK
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add log_console.py tests/test_log_console.py
@@ -517,7 +519,7 @@ git commit -m "feat(logs): read-only console with level colors and scroll lock"
 - Consumes: `engines.parser.parser_worker`
 - Produces: `ExtractionRunner(QObject)` com sinais `event_received = pyqtSignal(dict)`, `finished = pyqtSignal(dict)`, e metodos `start(file_path)`, `cancel()`, `is_running() -> bool`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 O teste nao sobe Docling: injeta um worker falso. O que se testa e a
 drenagem da fila e o roteamento dos sinais, que e o codigo novo.
@@ -579,12 +581,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_pipeline -v`
 Expected: FAIL com `ModuleNotFoundError: No module named 'pipeline'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 ```python
 # pipeline.py
@@ -654,12 +656,12 @@ class ExtractionRunner(QObject):
             self.event_received.emit(event)
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_pipeline -v`
 Expected: 5 tests, OK
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add pipeline.py tests/test_pipeline.py
@@ -678,7 +680,7 @@ git commit -m "feat(pipeline): isolated worker process drained by a QTimer"
 - Consumes: `QueueTable`, `LogConsole`, `ExtractionRunner`
 - Produces: `MainWindow.queue_table`, `MainWindow.log_console`, `MainWindow.progress_bar`, `MainWindow.runner`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_main_window.py
@@ -724,12 +726,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_main_window -v`
 Expected: FAIL com `AttributeError: 'MainWindow' object has no attribute 'queue_table'`
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 Substituir `MainWindow._build_right_panel` (o `QLabel` placeholder da Fase 4):
 
@@ -776,22 +778,22 @@ from log_console import LogConsole
 from pipeline import ExtractionRunner
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_main_window -v`
 Expected: 5 tests, OK
 
-- [ ] **Step 5: Rodar a suite inteira**
+- [x] **Step 5: Rodar a suite inteira**
 
 Run: `python -m unittest discover -s tests`
 Expected: tudo verde, incluindo os 14 testes que ja existiam
 
-- [ ] **Step 6: Conferir a janela de verdade**
+- [x] **Step 6: Conferir a janela de verdade**
 
 Run: `python main.py`, arrastar dois PDFs para a tabela
 Expected: duas linhas "Queued"; arrastar um `.txt` nao cria linha
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add main.py tests/test_main_window.py
@@ -817,3 +819,40 @@ git commit -m "feat(ui): wire queue, log console and progress into the right pan
 3. Log em tempo real, read-only, colorido por nivel, com scroll-lock. (GUI-05)
 4. Zero `join()` ou `get(block=True)` na thread da GUI.
 5. `queue.Empty` tratado como "nada novo", nunca como erro.
+
+---
+
+## Desvios da execucao
+
+**1. `QPlainTextEdit` nao tem `toHtml()`.** O teste de cor do console chamava
+`console.toHtml()`, que so existe em `QTextEdit`. Corrigido para
+`console.document().toHtml()` — o `QPlainTextEdit` fica, que e o que GUI-05
+pede e o que aguenta log longo via `maximumBlockCount`.
+
+**2. `QProgressBar` nasce em -1, nao em 0.** O teste de `total=0` assertava
+contra um valor que o widget nunca recebeu. `setValue(0)` explicito no
+`_build_right_panel` deixa a barra deterministica.
+
+**3. Task 7 nao estava no plano: nada disparava o runner.** As Tasks 1-6
+entregavam fila, worker, console e fiacao — mas sem nenhum gatilho, entao
+CORE-10 nao se demonstrava e a feature ficava inerte. Acrescentado
+`btn_process` + `process_queue()` + `_start_next()`, com avanco automatico da
+fila e a regra de que um arquivo que falha nao interrompe os seguintes.
+
+**4. Reescrito `test_placeholder_label_is_gone`.** No plano ele fazia
+`findChildren(...).__str__()`, que passaria com qualquer coisa. Agora le
+`lbl.text()` de cada `QLabel` do painel.
+
+## Evidencia
+
+- 61 testes, `OK`, headless.
+- Testes provados quebrando o codigo de proposito: remover `_start_next()` do
+  `_on_finished` derruba 2 testes; restaurado, verdes.
+- `QDropEvent` real: `.txt` e `.png` filtrados, `.pdf`/`.pptx`/`.docx` aceitos.
+- Screenshot conferido: fila avancando Done -> Failed -> Running, log colorido
+  por nivel, `<parcial>` escapado como texto literal.
+
+## Pendente
+
+`ExtractionRunner.cancel()` existe e tem teste, mas nao ha botao de cancelar na
+UI. Fica para o plano de styling ou um plano proprio, se o Eduardo quiser.
