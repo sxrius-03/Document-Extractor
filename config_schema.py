@@ -13,6 +13,10 @@ import shutil
 
 IMAGE_SUBDIR = "imagens"
 
+# Formatos aceitos. Moram aqui, e nao em queue_table.py, porque a API de lote
+# precisa deles sem importar Qt.
+SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx"})
+
 # Locais onde o instalador do Tesseract costuma cair no Windows. Isto e uma
 # lista de PALPITES para autodeteccao, nao um caminho de configuracao: se
 # nenhum existir, o OCR e reportado como indisponivel em vez de assumir um.

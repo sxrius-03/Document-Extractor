@@ -207,7 +207,7 @@ def get_hardware_status(use_cache=False):
         "torch_available": check_torch()
     }
 
-def parse_document(file_path, on_event=None):
+def parse_document(file_path, on_event=None, config_override=None):
     """Converte o documento. Com on_event, transmite log e progresso ao longo
     da execucao; sem ele, o comportamento e identico ao de antes."""
     def emit(**event):
@@ -218,7 +218,9 @@ def parse_document(file_path, on_event=None):
          message=f"Iniciando {os.path.basename(file_path)}")
     emit(type="progress", current=0, total=1)
 
-    config = load_config()
+    # config_override permite a um lote rodar com outra configuracao sem
+    # gravar nada em disco: rodar em lote e uso, nao reconfiguracao.
+    config = dict(config_override) if config_override else load_config()
     device_setting = config.get("device", "auto")
 
     hw_status = get_hardware_status()
@@ -469,14 +471,15 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             "warnings": warnings_list + [str(e)]
         }
 
-def parser_worker(file_path, queue):
+def parser_worker(file_path, queue, config_override=None):
     """Roda a extracao e transmite log, progresso e resultado pela fila.
 
     queue.put serve direto de on_event: os eventos ja sao dicts de primitivos,
     picklaveis. {"type": "result"} e o unico terminador.
     """
     try:
-        res = parse_document(file_path, on_event=queue.put)
+        res = parse_document(file_path, on_event=queue.put,
+                             config_override=config_override)
     except Exception as e:
         res = {"success": False, "error": f"Worker crashed: {str(e)}",
                "device_used": "unknown"}

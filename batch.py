@@ -1,0 +1,202 @@
+"""Conversao em lote, sem GUI.
+
+Existe para um agente despachar lotes por script. Nao importa PyQt6 em ponto
+nenhum: um processo headless nao pode depender de Qt nem de display.
+
+Uso como biblioteca:
+
+    from batch import convert_batch
+    resultados = convert_batch(["a.pdf", "b.docx"], md_dir="C:/saida")
+
+Uso como CLI:
+
+    python -m batch "C:/docs/*.pdf" --out C:/saida --json
+"""
+
+import argparse
+import glob
+import json
+import os
+import queue as queue_mod
+import sys
+from multiprocessing import Process, Queue
+
+import config_schema
+from config_schema import SUPPORTED_EXTENSIONS
+
+# Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
+DEFAULT_TIMEOUT_S = 1800
+
+
+def _run_one(path, on_event=None, config_override=None,
+             timeout=DEFAULT_TIMEOUT_S):
+    """Roda a extracao num processo isolado e devolve o dict de resultado.
+
+    Mesma pilha da GUI (`parser_worker` + fila), sem Qt. O isolamento nao e
+    luxo: os modelos do Docling derrubam o processo com segfault e OOM, e um
+    lote de centenas de arquivos vai encontrar isso.
+    """
+    from engines.parser import parser_worker
+
+    result_queue = Queue()
+    proc = Process(target=parser_worker,
+                   args=(path, result_queue, config_override), daemon=True)
+    proc.start()
+
+    import time
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline:
+            try:
+                event = result_queue.get(timeout=1.0)
+            except queue_mod.Empty:
+                if not proc.is_alive():
+                    return {"success": False,
+                            "error": f"Worker morreu sem resultado "
+                                     f"(exitcode {proc.exitcode})"}
+                continue
+            if event.get("type") == "result":
+                return event
+            if on_event is not None:
+                on_event(event)
+        return {"success": False,
+                "error": f"Tempo esgotado apos {timeout}s"}
+    finally:
+        if proc.is_alive():
+            proc.terminate()
+        proc.join(timeout=5)
+
+
+def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
+                  timeout=DEFAULT_TIMEOUT_S):
+    """Converte cada caminho para Markdown. Devolve uma lista de dicts com
+    `input`, `success`, `output` e `error`.
+
+    Falha de um arquivo nao interrompe os demais: num lote grande, um
+    bad_alloc na pagina 300 de um documento nao pode custar o resto.
+    """
+    cfg = config_schema.load_config()
+    if overrides:
+        cfg.update({k: v for k, v in overrides.items() if v is not None})
+    if md_dir:
+        cfg["md_path"] = os.path.abspath(md_dir)
+    # de proposito NAO grava: um lote com --out nao pode repontar a pasta
+    # padrao da GUI
+    target_dir = cfg["md_path"]
+    if target_dir:
+        os.makedirs(target_dir, exist_ok=True)
+
+    results = []
+    for path in paths:
+        if not os.path.isfile(path):
+            results.append({"input": path, "success": False, "output": None,
+                            "error": f"Arquivo nao encontrado: {path}"})
+            continue
+
+        extension = os.path.splitext(path)[1].lower()
+        if extension not in SUPPORTED_EXTENSIONS:
+            results.append({
+                "input": path, "success": False, "output": None,
+                "error": f"Formato nao suportado: {extension or '(sem extensao)'}",
+            })
+            continue
+
+        outcome = _run_one(path, on_event=on_event, config_override=cfg,
+                           timeout=timeout)
+        if not outcome.get("success"):
+            results.append({
+                "input": path, "success": False, "output": None,
+                "error": outcome.get("error") or "Falha sem mensagem",
+            })
+            continue
+
+        destination = target_dir or os.path.dirname(os.path.abspath(path))
+        os.makedirs(destination, exist_ok=True)
+        target = os.path.join(
+            destination, os.path.splitext(os.path.basename(path))[0] + ".md")
+        try:
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(outcome.get("text") or "")
+        except OSError as error:
+            # preserva a mensagem real do sistema de arquivos
+            results.append({"input": path, "success": False, "output": None,
+                            "error": f"Erro ao salvar {target}: {error}"})
+            continue
+
+        results.append({"input": path, "success": True, "output": target,
+                        "error": None})
+    return results
+
+
+def _expand(patterns):
+    """Expande globs. O shell do Windows nao expande por conta propria."""
+    paths = []
+    for pattern in patterns:
+        if any(ch in pattern for ch in "*?["):
+            paths.extend(sorted(glob.glob(pattern)))
+        else:
+            # caminho literal segue adiante mesmo sem existir: convert_batch
+            # reporta o arquivo que faltou, o que serve melhor a um agente do
+            # que um exit code generico para o lote inteiro
+            paths.append(pattern)
+    return paths
+
+
+def main(argv=None, stdout=None):
+    stdout = stdout or sys.stdout
+    parser = argparse.ArgumentParser(
+        prog="batch",
+        description="Converte documentos em Markdown, sem GUI.")
+    parser.add_argument("inputs", nargs="*",
+                        help="arquivos ou globs (.pdf, .docx, .pptx)")
+    parser.add_argument("--out", dest="md_dir",
+                        help="pasta de destino dos .md "
+                             "(default: md_path do config.json)")
+    parser.add_argument("--device", choices=["auto", "cpu", "gpu"])
+    parser.add_argument("--threads", type=int)
+    parser.add_argument("--lang", help='idioma do OCR, ou "auto"')
+    parser.add_argument("--ocr", dest="ocr", action="store_true", default=None)
+    parser.add_argument("--no-ocr", dest="ocr", action="store_false")
+    parser.add_argument("--json", action="store_true",
+                        help="saida legivel por maquina")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
+    args = parser.parse_args(argv)
+
+    paths = _expand(args.inputs)
+    if not paths:
+        # falha fechada: lote vazio e erro, nao sucesso silencioso
+        print("Nenhum arquivo de entrada encontrado.", file=sys.stderr)
+        return 2
+
+    overrides = {
+        "device": args.device,
+        "num_threads": args.threads,
+        "ocr_enabled": args.ocr,
+        "ocr_language": args.lang,
+    }
+
+    def echo(event):
+        if event.get("type") == "log":
+            print(f"[{event.get('level')}] {event.get('message')}",
+                  file=sys.stderr)
+
+    results = convert_batch(paths, md_dir=args.md_dir,
+                            on_event=None if args.json else echo,
+                            overrides=overrides, timeout=args.timeout)
+
+    if args.json:
+        json.dump(results, stdout, ensure_ascii=False, indent=2)
+    else:
+        for item in results:
+            mark = "OK  " if item["success"] else "FALHA"
+            print(f"{mark} {item['input']} -> "
+                  f"{item['output'] or item['error']}", file=stdout)
+
+    return 0 if all(item["success"] for item in results) else 1
+
+
+if __name__ == "__main__":
+    import multiprocessing
+    # sem isto o filho spawn reimporta este modulo e reexecuta o lote
+    multiprocessing.freeze_support()
+    sys.exit(main())

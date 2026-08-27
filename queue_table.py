@@ -11,9 +11,8 @@ from PyQt6.QtWidgets import (
     QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
 )
 
+from config_schema import SUPPORTED_EXTENSIONS  # noqa: F401
 from theme import TOKENS
-
-SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx"})
 
 # Estado antes de estetica: a cor responde "o que terminou e o que quebrou"
 # sem obrigar a ler. Sem verde de comemoracao — concluir e o esperado.
