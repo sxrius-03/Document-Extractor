@@ -5,10 +5,24 @@ Expoe o filtro de formatos suportados e o QTableWidget que aceita drop.
 
 import os
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
+    QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
+)
+
+from theme import TOKENS
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx"})
+
+# Estado antes de estetica: a cor responde "o que terminou e o que quebrou"
+# sem obrigar a ler. Sem verde de comemoracao — concluir e o esperado.
+STATUS_COLORS = {
+    "Queued": TOKENS["color_ink_muted"],
+    "Running": TOKENS["color_accent"],
+    "Done": TOKENS["color_ink"],
+    "Failed": TOKENS["color_log_error"],
+}
 
 
 def supported_paths(urls):
@@ -31,7 +45,14 @@ class QueueTable(QTableWidget):
     def __init__(self, parent=None):
         super().__init__(0, 2, parent)
         self.setHorizontalHeaderLabels(["Arquivo", "Status"])
-        self.horizontalHeader().setStretchLastSection(True)
+        for col in (0, 1):
+            self.horizontalHeaderItem(col).setTextAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header = self.horizontalHeader()
+        # o nome do arquivo e o dado que importa: ele leva o espaco, e o
+        # status encolhe para o proprio conteudo
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setAcceptDrops(True)
@@ -76,10 +97,15 @@ class QueueTable(QTableWidget):
             self.setItem(row, 1, QTableWidgetItem("Queued"))
             self._paths.append(path)
             added.append(path)
+            self.set_status(row, "Queued")
         return added
 
     def set_status(self, row, status):
-        self.item(row, 1).setText(status)
+        item = self.item(row, 1)
+        item.setText(status)
+        color = STATUS_COLORS.get(status)
+        if color is not None:
+            item.setForeground(QColor(color))
 
     def file_paths(self):
         return list(self._paths)

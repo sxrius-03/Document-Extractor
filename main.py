@@ -2,7 +2,7 @@ import sys
 import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QSplitter,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QScrollArea, QProgressBar, QPushButton,
 )
 from PyQt6.QtGui import QIcon
@@ -11,6 +11,7 @@ from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
 from pipeline import ExtractionRunner
+from theme import build_stylesheet
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -60,10 +61,18 @@ class MainWindow(QMainWindow):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)  # sem isto o valor default e -1, nao 0
         self.btn_process = QPushButton("Processar fila")
+        # a QSS mira este objectName para dar a cor de acao so a ele
+        self.btn_process.setObjectName("btn_process")
         self.btn_process.clicked.connect(self.process_queue)
 
+        # o botao fica na largura natural, alinhado a direita: em largura
+        # total o ambar dominaria a tela em vez de marcar uma acao
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(self.btn_process)
+
         layout.addWidget(self.queue_table, 2)
-        layout.addWidget(self.btn_process)
+        layout.addLayout(actions)
         layout.addWidget(self.progress_bar)
         layout.addWidget(self.log_console, 3)
 
@@ -139,8 +148,10 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    # Define o estilo padrão Fusion
+    # Fusion primeiro, folha depois: o estilo base sobrescreve QSS aplicada
+    # antes dele
     app.setStyle("Fusion")
+    app.setStyleSheet(build_stylesheet())
 
     window = MainWindow()
     window.show()

@@ -3,10 +3,11 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtWidgets import QApplication
 
 from queue_table import QueueTable, supported_paths
+from theme import TOKENS
 
 _app = QApplication.instance() or QApplication([])
 
@@ -72,6 +73,40 @@ class TestQueueTable(unittest.TestCase):
 
     def test_accepts_drops(self):
         self.assertTrue(self.table.acceptDrops())
+
+    def test_header_text_is_left_aligned_like_the_data(self):
+        item = self.table.horizontalHeaderItem(0)
+        self.assertTrue(item.textAlignment() & Qt.AlignmentFlag.AlignLeft)
+
+
+class TestStatusColors(unittest.TestCase):
+    """Saber num olhar o que terminou e o que quebrou e a razao da tabela."""
+
+    def setUp(self):
+        self.table = QueueTable()
+        self.table.add_files(["C:/docs/a.pdf"])
+
+    def _color(self):
+        return self.table.item(0, 1).foreground().color().name()
+
+    def test_failed_uses_the_error_color(self):
+        self.table.set_status(0, "Failed")
+        self.assertEqual(self._color(), TOKENS["color_log_error"])
+
+    def test_running_uses_the_accent(self):
+        self.table.set_status(0, "Running")
+        self.assertEqual(self._color(), TOKENS["color_accent"])
+
+    def test_done_is_calm_not_celebrated(self):
+        self.table.set_status(0, "Done")
+        self.assertEqual(self._color(), TOKENS["color_ink"])
+
+    def test_queued_is_muted(self):
+        self.assertEqual(self._color(), TOKENS["color_ink_muted"])
+
+    def test_unknown_status_does_not_crash(self):
+        self.table.set_status(0, "Bizarro")
+        self.assertEqual(self.table.item(0, 1).text(), "Bizarro")
 
 
 if __name__ == "__main__":
