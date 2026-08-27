@@ -69,7 +69,7 @@ class TestSettingsPanelConfig(unittest.TestCase):
         cfg = load_merged_config()
         self.assertEqual(cfg["device"], "gpu")
         self.assertEqual(cfg["md_path"], "C:/x")
-        self.assertEqual(cfg["ocr_language"], "por")
+        self.assertEqual(cfg["ocr_language"], "auto")
         self.assertEqual(set(cfg), set(DEFAULT_CONFIG))
 
     def test_startup_does_not_rewrite_the_file(self):
@@ -82,7 +82,7 @@ class TestSettingsPanelConfig(unittest.TestCase):
         panel = SettingsPanel()
         self.assertEqual(panel.device_group.checkedId(), 2)   # gpu
         self.assertEqual(panel.md_path_display.text(), "C:/x")
-        self.assertEqual(panel.ocr_language.text(), "por")
+        self.assertEqual(panel.ocr_language.text(), "auto")
 
     def test_changing_the_device_persists_immediately(self):
         panel = SettingsPanel()

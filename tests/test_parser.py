@@ -126,14 +126,13 @@ class TestParserIntegration(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             md_path = os.path.join(temp_dir, "md_out")
-            img_path = os.path.join(temp_dir, "img_out")
             os.makedirs(md_path)
-            os.makedirs(img_path)
-            
+
+            # img_path saiu do schema: as imagens nascem numa subpasta do
+            # destino do Markdown, sem seletor proprio
             mock_load_config.return_value = {
                 "device": "cpu",
                 "md_path": md_path,
-                "img_path": img_path
             }
 
             test_pdf = os.path.join(temp_dir, "academic_test_doc.pdf")
@@ -144,12 +143,13 @@ class TestParserIntegration(unittest.TestCase):
             result = parse_document(test_pdf)
             self.assertTrue(result["success"])
             
-            # Verify the relative path reference exists in output
-            # img_subdir = img_out/academic_test_doc_extracted/
+            # img_subdir = md_out/imagens/academic_test_doc_extracted/
             # md_path_dir = md_out/
-            # relpath(img_subdir, md_path_dir) -> ../img_out/academic_test_doc_extracted
-            # normalized forward slashes: ../img_out/academic_test_doc_extracted/p1_fig1.png
-            self.assertIn("](../img_out/academic_test_doc_extracted/p1_fig1.png)", result["text"])
+            # relpath -> imagens/academic_test_doc_extracted, com barras normais.
+            # O link nao escapa mais da pasta com "../": mover o .md junto com
+            # a subpasta de imagens preserva as figuras.
+            self.assertIn("](imagens/academic_test_doc_extracted/p1_fig1.png)", result["text"])
+            self.assertNotIn("../", result["text"])
             self.assertNotIn("\\", result["text"])  # Must use forward slashes
 
     @patch("engines.parser.check_docling", return_value=False)
@@ -182,7 +182,6 @@ class TestParserIntegration(unittest.TestCase):
             mock_load_config.return_value = {
                 "device": "cpu",
                 "md_path": temp_dir,
-                "img_path": os.path.join(temp_dir, "_imagens")
             }
 
             test_pdf = os.path.join(temp_dir, "large_academic_doc.pdf")
@@ -196,8 +195,8 @@ class TestParserIntegration(unittest.TestCase):
             # Chunk 1 (start_index=1) -> figures: p1_fig1.png is injected (p2_fig2.png is skipped due to 1 placeholder).
             # Chunk 2 (start_index=3) -> figures: p1_fig3.png is injected (p2_fig4.png is skipped due to 1 placeholder).
             # Verify they exist as portable links with consecutive index increments
-            self.assertIn("](_imagens/large_academic_doc_extracted/p1_fig1.png)", result["text"])
-            self.assertIn("](_imagens/large_academic_doc_extracted/p1_fig3.png)", result["text"])
+            self.assertIn("](imagens/large_academic_doc_extracted/p1_fig1.png)", result["text"])
+            self.assertIn("](imagens/large_academic_doc_extracted/p1_fig3.png)", result["text"])
 
     @patch("engines.parser.load_config")
     @patch("engines.parser.get_hardware_status")
@@ -219,7 +218,6 @@ class TestParserIntegration(unittest.TestCase):
             mock_load_config.return_value = {
                 "device": "cpu",
                 "md_path": temp_dir,
-                "img_path": os.path.join(temp_dir, "_imagens")
             }
 
             test_pdf = os.path.join(temp_dir, "warnings_test_doc.pdf")

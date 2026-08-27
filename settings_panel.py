@@ -12,18 +12,12 @@ from PyQt6.QtWidgets import (
     QFileDialog, QMessageBox,
 )
 
+import config_schema as _schema
 from engines.parser import CONFIG_PATH, load_config, save_config
 
-# Schema canonico. Chaves ausentes no config.json herdam estes valores.
-DEFAULT_CONFIG = {
-    "device": "auto",
-    "md_path": "",
-    "img_path": "",
-    "num_threads": 1,
-    "ocr_enabled": False,
-    "tesseract_path": "",
-    "ocr_language": "por",
-}
+# O schema mora em config_schema (sem Qt), para a API de lote poder usar o
+# mesmo contrato sem importar PyQt6.
+DEFAULT_CONFIG = _schema.DEFAULT_CONFIG
 
 # Mapeamento id do QButtonGroup <-> valor persistido em config.json
 DEVICE_BY_ID = {0: "auto", 1: "cpu", 2: "gpu"}
@@ -90,12 +84,10 @@ class SettingsPanel(QWidget):
         grid.addWidget(self.md_path_display, 0, 1)
         grid.addWidget(self.btn_md_path, 0, 2)
 
-        self.img_path_display = QLineEdit()
-        self.img_path_display.setReadOnly(True)
-        self.btn_img_path = QPushButton("Browse")
         grid.addWidget(QLabel("Imagens:"), 1, 0)
-        grid.addWidget(self.img_path_display, 1, 1)
-        grid.addWidget(self.btn_img_path, 1, 2)
+        # sem seletor: as imagens nascem numa subpasta do destino do Markdown
+        self.lbl_img_hint = QLabel(f"subpasta \"{_schema.IMAGE_SUBDIR}\" no destino acima")
+        grid.addWidget(self.lbl_img_hint, 1, 1, 1, 2)
 
         grid.setColumnStretch(1, 1)
         return box
@@ -161,7 +153,6 @@ class SettingsPanel(QWidget):
             button.setChecked(True)
 
         self.md_path_display.setText(cfg["md_path"])
-        self.img_path_display.setText(cfg["img_path"])
         self.spin_threads.setValue(
             max(self.spin_threads.minimum(),
                 min(int(cfg["num_threads"]), self.spin_threads.maximum()))
@@ -174,8 +165,6 @@ class SettingsPanel(QWidget):
         """Liga tudo ao unico slot de auto-save. Chamado apos _apply_config."""
         self.btn_md_path.clicked.connect(
             lambda: self._pick_directory(self.md_path_display))
-        self.btn_img_path.clicked.connect(
-            lambda: self._pick_directory(self.img_path_display))
         self.btn_tesseract.clicked.connect(self._pick_tesseract)
 
         self.device_group.buttonClicked.connect(self._save_config)
@@ -190,7 +179,6 @@ class SettingsPanel(QWidget):
         return {
             "device": DEVICE_BY_ID.get(self.device_group.checkedId(), "auto"),
             "md_path": self.md_path_display.text(),
-            "img_path": self.img_path_display.text(),
             "num_threads": self.spin_threads.value(),
             "ocr_enabled": self.chk_ocr.isChecked(),
             "tesseract_path": self.tesseract_display.text(),

@@ -301,20 +301,18 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             get_easyocr_reader
         )
         
-        # Path configuration resolution
+        # Path configuration resolution. As imagens nao tem seletor proprio:
+        # nascem sempre numa subpasta do destino do Markdown.
+        from config_schema import image_dir_for
+
         md_path_dir = config.get("md_path", "")
-        img_path_dir = config.get("img_path", "")
-        
         if not md_path_dir:
             md_path_dir = os.path.dirname(file_path)
         else:
             md_path_dir = os.path.abspath(md_path_dir)
-            
-        if not img_path_dir:
-            img_path_dir = os.path.join(md_path_dir, "_imagens")
-        else:
-            img_path_dir = os.path.abspath(img_path_dir)
-            
+
+        img_path_dir = image_dir_for(md_path_dir)
+
         safe_name = sanitize_filename(os.path.basename(file_path))
         img_subdir = os.path.join(img_path_dir, f"{safe_name}_extracted")
         
@@ -337,7 +335,8 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             
         acc_device = AcceleratorDevice.CUDA if resolved_device == "cuda" else AcceleratorDevice.CPU
         
-        num_threads = config.get("num_threads", 4)
+        from config_schema import DEFAULT_CONFIG as _SCHEMA
+        num_threads = config.get("num_threads", _SCHEMA["num_threads"])
         
         pipeline_opts = PdfPipelineOptions()
         pipeline_opts.accelerator_options = AcceleratorOptions(device=acc_device, num_threads=num_threads)

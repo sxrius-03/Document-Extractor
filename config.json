@@ -1,9 +1,8 @@
 {
   "device": "gpu",
   "md_path": "C:/Users/oedua/Desktop",
-  "img_path": "",
-  "num_threads": 1,
+  "num_threads": 8,
   "ocr_enabled": true,
-  "tesseract_path": "",
-  "ocr_language": "por"
+  "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+  "ocr_language": "auto"
 }
