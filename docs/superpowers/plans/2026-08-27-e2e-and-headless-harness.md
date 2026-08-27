@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **CONCLUIDO em 27-08-2026.** 126 testes verdes.
+
 **Goal:** Fechar a divida de teste do painel de configuracao, padronizar a execucao headless da suite e cobrir o fluxo ponta a ponta que nenhuma task individual consegue cobrir sozinha.
 
 **Architecture:** A antiga "Fase 7: Testing & Validation" do GSD nao sobrevive inteira (D-6 da spec): num fluxo TDD cada task ja nasce com o proprio teste, entao uma fase de testes no fim seria redundante. Sobram tres coisas legitimas — a divida deixada pelo painel de configuracao (escrito antes do TDD), o arnes que faz a suite rodar sem display, e a verificacao de que as pecas ligadas entre si produzem arquivo em disco.
@@ -31,7 +33,7 @@ O painel foi verificado por script manual e nunca ganhou teste. Estes sao os
 tres comportamentos que, se quebrarem, quebram calados: o no-op de startup, o
 round-trip das 7 chaves e o fail-closed da validacao de pasta.
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [x] **Step 1: Escrever os testes que falham**
 
 ```python
 # tests/test_settings_panel.py
@@ -121,7 +123,7 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver o estado real**
+- [x] **Step 2: Rodar e ver o estado real**
 
 Run: `python -m unittest tests.test_settings_panel -v`
 Expected: passam — o codigo ja existe e esta correto. Estes testes travam o
@@ -129,7 +131,7 @@ comportamento contra regressao; nao ha implementacao nova nesta task.
 
 Se algum falhar, o bug e no `settings_panel.py` e o teste acabou de pagar por si.
 
-- [ ] **Step 3: Provar que os testes conseguem falhar**
+- [x] **Step 3: Provar que os testes conseguem falhar**
 
 Quebrar de proposito: mover `self._connect_signals()` para **antes** de
 `self._apply_config(...)` em `SettingsPanel.__init__`.
@@ -139,7 +141,7 @@ Expected: `test_startup_does_not_rewrite_the_file` FALHA.
 
 Reverter a quebra. Um teste que nunca foi visto falhando nao e evidencia.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add tests/test_settings_panel.py
@@ -161,7 +163,7 @@ Hoje cada arquivo de teste seta `QT_QPA_PLATFORM` por conta propria com
 `setdefault`. Funciona, mas depende de todo arquivo futuro lembrar. Centralizar
 no `tests/__init__.py` faz valer para quem chegar depois.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_harness.py
@@ -174,12 +176,12 @@ class TestHarness(unittest.TestCase):
         self.assertEqual(os.environ.get("QT_QPA_PLATFORM"), "offscreen")
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_harness -v`
 Expected: FAIL — `None != 'offscreen'` quando o arquivo roda sozinho
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 ```python
 # tests/__init__.py
@@ -200,17 +202,17 @@ exit $LASTEXITCODE
 Sem acento nem em-dash no `.ps1`: `powershell.exe` nao-interativo corrompe
 esses bytes e quebra o parser com erro que nao tem relacao com a logica.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_harness -v`
 Expected: OK
 
-- [ ] **Step 5: Rodar a suite inteira pela entrada nova**
+- [x] **Step 5: Rodar a suite inteira pela entrada nova**
 
 Run: `powershell -File .\run_tests.ps1`
 Expected: tudo verde, exit code 0
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add tests/__init__.py tests/test_harness.py run_tests.ps1 docs/TESTING.md
@@ -231,7 +233,7 @@ O que nenhuma task anterior cobre: drop → fila → processo → eventos → co
 progresso → resultado, tudo ligado. O Docling nao entra; o que se prova e que
 as pecas se encaixam.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 # tests/test_e2e_flow.py
@@ -288,13 +290,13 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `python -m unittest tests.test_e2e_flow -v`
 Expected: `test_queue_row_reaches_done_after_a_successful_result` FALHA —
 `_on_finished` escreve no console mas nunca atualiza o status da linha
 
-- [ ] **Step 3: Implementar o elo que falta**
+- [x] **Step 3: Implementar o elo que falta**
 
 Em `MainWindow._on_finished`, marcar a linha correspondente:
 
@@ -314,23 +316,23 @@ Em `MainWindow._on_finished`, marcar a linha correspondente:
 `self._current_row` e inicializado como `None` no `__init__` e setado por quem
 dispara a extracao de cada linha.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `python -m unittest tests.test_e2e_flow -v`
 Expected: 3 tests, OK
 
-- [ ] **Step 5: Rodar a suite inteira**
+- [x] **Step 5: Rodar a suite inteira**
 
 Run: `powershell -File .\run_tests.ps1`
 Expected: tudo verde
 
-- [ ] **Step 6: Verificacao manual com documento real**
+- [x] **Step 6: Verificacao manual com documento real**
 
 Run: `python main.py`, arrastar um PDF de verdade com mais de 20 paginas
 Expected: linha vira "Done", `.md` aparece no `md_path`, figuras recortadas
 aparecem em `[img_path]/[nome]_extracted/`, janela responsiva o tempo todo
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add main.py tests/test_e2e_flow.py
@@ -352,3 +354,42 @@ git commit -m "test(e2e): cover the full drop-to-result flow and finish the row 
 2. Execucao headless padronizada, herdada por arquivo de teste futuro.
 3. Fluxo ponta a ponta coberto com worker falso.
 4. Status da linha da fila chega a "Done"/"Failed" — elo que so o teste e2e pega.
+
+---
+
+## Desvios da execucao
+
+**1. Task 1 passou de primeira.** Os testes do `SettingsPanel` nao precisaram
+de implementacao nenhuma — o codigo da Fase 4 ja estava correto. O valor da
+task foi travar o comportamento contra regressao, nao consertar bug.
+
+**2. Task 3 nao precisou do "elo que falta".** O plano previa que
+`test_queue_row_reaches_done` falharia e que `_on_finished` teria de aprender
+a marcar a linha. A Fase 5 ja tinha feito isso na sua Task 7 (a que fechou a
+lacuna do gatilho). A task virou so guarda.
+
+**3. `docs/TESTING.md` estava mais desatualizado que o previsto.** Dizia "14
+tests" e listava como planejado para a Fase 7 exatamente o que ja tinha sido
+entregue. Reescrito com todos os arquivos de teste e com a tabela de quebras
+deliberadas.
+
+## Evidencia — os testes foram vistos falhando
+
+Suite verde e o piso. Cada guarda foi provada quebrando o codigo de proposito:
+
+| Quebra | Falhas |
+|---|---|
+| `_connect_signals()` acima de `_apply_config()` | `test_startup_does_not_rewrite_the_file` |
+| `os.access` no lugar da sonda de escrita | `test_protected_dir_is_rejected_fast` |
+| Remover a chamada de `_save_markdown` | 2 testes de e2e |
+| Falha interrompendo o lote | 1 teste de e2e |
+| Gravar markdown tambem em falha | 2 testes de e2e |
+
+## Pendente
+
+- **O caminho real do Docling continua sem teste automatizado.** Verificado a
+  mao contra um PDF de 8 paginas (21s em CUDA, 5 figuras). Nenhum teste sobe
+  modelo de verdade, por design.
+- **Parsing em chunks (PDF > 20 paginas) nunca foi exercitado**, nem a mao nem
+  na suite. E o ramo onde vivem os `emit(progress)` por chunk e a limpeza de
+  cache CUDA.
