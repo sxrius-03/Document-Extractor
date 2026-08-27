@@ -227,13 +227,20 @@ na maquina e o manifesto do app registra `.spd`.
 
 ### Pendencias
 
-- `parse_document` deriva o destino das imagens de `os.path.dirname(file_path)`
-  quando `md_path` esta vazio. Recursar num PDF extraido para arquivo temporario
-  jogaria as figuras no temp e quebraria os links relativos. Precisa de um
-  parametro `output_base` opcional, com o comportamento de hoje como default.
+- ~~`parse_document` precisa de `output_base`~~ **feito 27-08-2026**:
+  `parse_document(..., output_base=None)` + `_resolve_md_dir()` em
+  `engines/parser.py`. `md_path` do config continua vencendo; `output_base` e
+  fallback e so a recursao no PDF embutido o usa. Verificado ponta a ponta:
+  `python -m batch cs.sdocx --out X` deixou as figuras em `X/imagens/`.
 - Ha 474 notas reais (2,5 GB) ja descompactadas em
   `...\SamsungNotes_wyx1vj98g3asy\LocalState\wdoc\<uuid>\`, com o mesmo
   layout de entradas do ZIP. Corpus de teste pronto e provavelmente um caminho
   de conversao em lote mais rapido que exportar nota a nota.
-- Prototipo validado (nao commitado) em `scratchpad/extract_sdocx.py`, com
-  guardas de zip slip, zip bomb e assinatura ausente, todas vistas disparando.
+- ~~Prototipo em `scratchpad/extract_sdocx.py`~~ **substituido 27-08-2026**
+  por `engines/samsung_notes.py` (guardas de zip slip, zip bomb e assinatura
+  ausente mantidas e vistas disparando) + `tests/test_samsung_notes.py`.
+  A posicao do `<parte desenhada>` e a do OBJETO dentro do `.page`: cada objeto
+  comeca por um UUID ASCII, e a ordem das paginas vem do `pageIdInfo.dat`, nao
+  do nome do arquivo no ZIP. Tracos seguidos colapsam num marcador so.
+- Nenhum `.spd` real foi exercitado: nao ha nenhum na maquina. O leitor trata
+  o `.spd` pelo mesmo container ZIP e falha fechado, com mensagem, se nao for.

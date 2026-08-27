@@ -1,7 +1,7 @@
 # Document Extractor
 
 
-A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), and Excel (`.xlsx`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
+A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`) and Samsung Notes (`.sdocx`, `.spd`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
 
 ## Features
 

@@ -176,7 +176,7 @@ def main(argv=None, stdout=None, stderr=None):
         prog="batch",
         description="Converte documentos em Markdown, sem GUI.")
     parser.add_argument("inputs", nargs="*",
-                        help="arquivos ou globs (.pdf, .docx, .pptx)")
+                        help="arquivos ou globs (.pdf, .docx, .pptx, .sdocx, .spd)")
     parser.add_argument("--out", dest="md_dir",
                         help="pasta de destino dos .md "
                              "(default: md_path do config.json)")

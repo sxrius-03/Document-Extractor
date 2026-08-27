@@ -21,7 +21,16 @@ from batch import convert_batch
 resultados = convert_batch(["a.pdf", "b.docx"], md_dir="C:/saida")
 ```
 
-Formatos aceitos: `.pdf`, `.docx`, `.pptx`.
+Formatos aceitos: `.pdf`, `.docx`, `.pptx`, `.sdocx`, `.spd`.
+
+`.sdocx` e `.spd` são notas do Samsung Notes. O texto digitado vira Markdown;
+o traço de caneta **não** é convertido nem passa por OCR — no lugar dele, na
+posição em que aparece, fica o marcador `<parte desenhada>`. Quando a nota
+carrega o PDF de origem (metade delas carrega), esse PDF atravessa o mesmo
+pipeline Docling dos demais formatos, com as figuras recortadas indo para a
+pasta `imagens/` do destino — não para o temporário de onde o PDF foi extraído.
+Nota inteiramente manuscrita **não é erro**: converte com sucesso, só com os
+marcadores e um aviso em `warnings`.
 
 Cada documento vira `<nome-do-original>.md` na pasta de destino. As imagens
 recortadas vão para uma subpasta `imagens/` **dentro dessa mesma pasta**, e os
@@ -196,6 +205,12 @@ português na frente.
 Se o OCR estiver ligado e o Tesseract não for encontrado, sai um `log` de nível
 `warn` dizendo isso. Silêncio aqui é o que faz alguém achar que o OCR rodou.
 
+Pela mesma razão, **uma conversão que não produz um único caractere também
+avisa** (`warn`, e a mensagem entra em `warnings`). Um PDF digitalizado com o
+OCR desligado gera um `.md` vazio e um `success: true`: sem o aviso, o lote
+inteiro passa por convertido. Numa nota Samsung, o aviso nomeia o PDF embutido
+que não rendeu texto.
+
 ---
 
 ## Exemplo completo
@@ -232,5 +247,8 @@ for falha in falhas:
 - **Não há retomada.** Um lote interrompido recomeça do zero; nada marca o que
   já foi convertido. Reexecutar sobrescreve os `.md` existentes.
 - **Sem cancelamento.** A GUI tem botão de cancelar; a API só tem `timeout`.
-- **`.sdocx` / `.spd` (Samsung Notes) ainda não são aceitos.** Formato já
-  investigado e especificado, implementação pendente.
+- **Traço de caneta do Samsung Notes não vira texto.** Vira o marcador
+  `<parte desenhada>`; não há OCR de manuscrito, por decisão de produto.
+- **A posição do marcador é a do objeto na página**, não a coordenada exata
+  no papel: a ordem dos objetos dentro do `.page` é o que se conhece do
+  formato.

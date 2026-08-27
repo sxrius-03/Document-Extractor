@@ -207,9 +207,116 @@ def get_hardware_status(use_cache=False):
         "torch_available": check_torch()
     }
 
-def parse_document(file_path, on_event=None, config_override=None):
+def _resolve_md_dir(config, file_path, output_base=None):
+    """Pasta de destino do Markdown (e, por tabela, das imagens).
+
+    `md_path` do config vence. `output_base` e o fallback de quem chama —
+    existe para a recursao no PDF embutido de uma nota Samsung: o PDF sai
+    para um arquivo temporario, e sem isto as figuras recortadas iriam para
+    a pasta temporaria e os links relativos quebrariam.
+    """
+    configured = (config or {}).get("md_path", "")
+    if configured:
+        return os.path.abspath(configured)
+    if output_base:
+        return os.path.abspath(output_base)
+    return os.path.dirname(file_path)
+
+
+def _parse_samsung_note(file_path, config, emit, output_base):
+    """Samsung Notes (.sdocx/.spd): texto digitado + marcador de desenho.
+
+    O PDF embutido, quando existe, volta para este mesmo `parse_document` —
+    e o pipeline Docling que ja da texto, tabela e recorte de figura. Traco
+    de caneta nunca passa por OCR: decisao do Eduardo.
+    """
+    import shutil
+    import tempfile
+
+    from engines.samsung_notes import (
+        SamsungNotesError, note_to_markdown, read_note,
+    )
+
+    warnings_list = []
+    try:
+        note = read_note(file_path)
+    except SamsungNotesError as error:
+        # falha fechada, com a mensagem real: um container recusado por
+        # guarda de seguranca nao pode virar "documento vazio"
+        return {"success": False, "error": str(error), "device_used": "cpu",
+                "warnings": [str(error)]}
+
+    md_dir = _resolve_md_dir(config, file_path, output_base)
+    parts = []
+    device_used = "cpu"
+
+    if note["pdfs"]:
+        stem = os.path.splitext(os.path.basename(file_path))[0]
+        workdir = tempfile.mkdtemp(prefix="samsung_notes_")
+        try:
+            for index, (name, blob) in enumerate(note["pdfs"], start=1):
+                # o temporario herda o nome da nota: e dele que sai o nome da
+                # subpasta de imagens
+                suffix = "" if len(note["pdfs"]) == 1 else "_%d" % index
+                temp_pdf = os.path.join(workdir, "%s%s.pdf" % (stem, suffix))
+                with open(temp_pdf, "wb") as handle:
+                    handle.write(blob)
+                emit(type="log", level="info",
+                     message="PDF embutido em %s: %s" % (
+                         os.path.basename(file_path), name))
+                # on_event repassado: sem isto a etapa Docling da nota roda
+                # muda — nem "OCR ativo", nem progresso por bloco, nem aviso
+                # de queda para CPU chegam a quem esta olhando.
+                inner = parse_document(temp_pdf, on_event=lambda ev: emit(**ev),
+                                       config_override=config,
+                                       output_base=md_dir)
+                warnings_list.extend(inner.get("warnings") or [])
+                # texto vazio nao conta como conteudo: o Docling devolve
+                # sucesso com zero caractere num PDF escaneado, e sem isto a
+                # nota saia so com o marcador e nenhum aviso
+                if inner.get("success") and (inner.get("text") or "").strip():
+                    parts.append(inner["text"])
+                    device_used = inner.get("device_used", device_used)
+                elif inner.get("success"):
+                    message = ("O PDF embutido (%s) nao produziu texto." % name)
+                    warnings_list.append(message)
+                    emit(type="log", level="warn", message=message)
+                else:
+                    message = ("Falha ao converter o PDF embutido (%s): %s"
+                               % (name, inner.get("error")))
+                    warnings_list.append(message)
+                    emit(type="log", level="warn", message=message)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    # marcador nao e conteudo: se so ele saiu, o .md de 17 bytes precisa se
+    # distinguir de uma conversao que deu certo
+    tem_texto = bool(parts) or any(
+        kind == "text" for kind, _ in note["blocks"])
+
+    annotations = note_to_markdown(note)
+    if annotations:
+        parts.append(annotations)
+    if not tem_texto:
+        warnings_list.append(
+            "A nota nao tem texto digitado nem PDF com texto; so traco de "
+            "caneta, que nao e convertido.")
+        emit(type="log", level="warn", message=warnings_list[-1])
+
+    emit(type="progress", current=1, total=1)
+    return {"success": True, "text": "\n\n".join(p for p in parts if p),
+            "device_used": device_used, "warning": None,
+            "warnings": warnings_list}
+
+
+def parse_document(file_path, on_event=None, config_override=None,
+                   output_base=None):
     """Converte o documento. Com on_event, transmite log e progresso ao longo
-    da execucao; sem ele, o comportamento e identico ao de antes."""
+    da execucao; sem ele, o comportamento e identico ao de antes.
+
+    `output_base` so entra quando o config nao tem `md_path`: e por onde a
+    recursao num PDF extraido para arquivo temporario aponta as imagens para
+    o destino de verdade."""
     def emit(**event):
         if on_event is not None:
             on_event(event)
@@ -221,6 +328,13 @@ def parse_document(file_path, on_event=None, config_override=None):
     # config_override permite a um lote rodar com outra configuracao sem
     # gravar nada em disco: rodar em lote e uso, nao reconfiguracao.
     config = dict(config_override) if config_override else load_config()
+
+    # Samsung Notes sai antes da sondagem de hardware: nota so com texto
+    # digitado nao toca no Docling nem na GPU.
+    from engines.samsung_notes import SAMSUNG_EXTENSIONS
+    if os.path.splitext(file_path)[1].lower() in SAMSUNG_EXTENSIONS:
+        return _parse_samsung_note(file_path, config, emit, output_base)
+
     device_setting = config.get("device", "auto")
 
     hw_status = get_hardware_status()
@@ -313,11 +427,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # nascem sempre numa subpasta do destino do Markdown.
         from config_schema import image_dir_for
 
-        md_path_dir = config.get("md_path", "")
-        if not md_path_dir:
-            md_path_dir = os.path.dirname(file_path)
-        else:
-            md_path_dir = os.path.abspath(md_path_dir)
+        md_path_dir = _resolve_md_dir(config, file_path, output_base)
 
         img_path_dir = image_dir_for(md_path_dir)
 
@@ -439,6 +549,23 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             result = converter.convert(file_path)
             extracted_markdown = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
             extracted_markdown = clean_markdown(extracted_markdown)
+
+        if not (extracted_markdown or "").strip():
+            # PDF so de imagem com OCR desligado sai com zero caractere. Sem
+            # dizer isto, o .md vazio e o "Done" na fila passam por conversao
+            # bem sucedida.
+            if ocr_available():
+                # mandar ligar o que ja esta ligado faz repetir uma conversao
+                # de minutos para chegar no mesmo lugar
+                warnings_list.append(
+                    "A conversao nao produziu nenhum texto, mesmo com o OCR "
+                    "ativo. O documento pode nao ter texto legivel.")
+            else:
+                warnings_list.append(
+                    "A conversao nao produziu nenhum texto. Se o documento "
+                    "for digitalizado (paginas como imagem), ligue o OCR e "
+                    "converta de novo.")
+            emit(type="log", level="warn", message=warnings_list[-1])
 
         emit(type="progress", current=1, total=1)
         return {

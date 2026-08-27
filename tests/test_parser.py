@@ -264,6 +264,74 @@ class TestParserIntegration(unittest.TestCase):
                 any("OCR esta ligado" in w for w in result["warnings"]),
                 result["warnings"])
 
+    @patch("engines.parser.load_config")
+    @patch("engines.parser.get_hardware_status")
+    @patch("pypdfium2.PdfDocument")
+    @patch("engines.utils.clean_markdown", lambda text: "")
+    def test_extraction_with_no_text_says_so_instead_of_going_quiet(
+            self, mock_pdf_doc, mock_hw_status, mock_load_config):
+        """PDF so de imagem com OCR desligado sai com zero caractere. Sem um
+        aviso, o .md vazio e o "Done" na fila parecem conversao bem sucedida:
+        e o silencio que faz alguem achar que funcionou."""
+        mock_hw_status.return_value = {
+            "cuda_available": False, "gpu_name": None, "vram_total_gb": None,
+            "vram_free_gb": None, "cuda_error": None,
+            "docling_available": True, "torch_available": False
+        }
+        mock_pdf = MagicMock()
+        mock_pdf.__len__.return_value = 2
+        mock_pdf_doc.return_value = mock_pdf
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            mock_load_config.return_value = {
+                "device": "cpu", "md_path": temp_dir, "ocr_enabled": False,
+            }
+            test_pdf = os.path.join(temp_dir, "escaneado.pdf")
+            with open(test_pdf, "wb") as f:
+                f.write(b"%PDF-1.4 mock content")
+
+            events = []
+            result = parse_document(test_pdf, on_event=events.append)
+
+        self.assertTrue(
+            any("nenhum texto" in w.lower() for w in result["warnings"]),
+            result["warnings"])
+        self.assertTrue(
+            any(e["type"] == "log" and e["level"] == "warn"
+                and "nenhum texto" in e["message"].lower() for e in events),
+            events)
+
+    @patch("engines.parser.load_config")
+    @patch("engines.parser.get_hardware_status")
+    @patch("pypdfium2.PdfDocument")
+    @patch("engines.utils.clean_markdown", lambda text: "")
+    @patch("engines.utils.ocr_available", lambda: True)
+    def test_the_empty_warning_does_not_tell_you_to_turn_on_what_is_on(
+            self, mock_pdf_doc, mock_hw_status, mock_load_config):
+        """Mandar ligar o OCR quando ele ja rodou faz o usuario repetir uma
+        conversao de minutos para chegar no mesmo lugar."""
+        mock_hw_status.return_value = {
+            "cuda_available": False, "gpu_name": None, "vram_total_gb": None,
+            "vram_free_gb": None, "cuda_error": None,
+            "docling_available": True, "torch_available": False
+        }
+        mock_pdf = MagicMock()
+        mock_pdf.__len__.return_value = 1
+        mock_pdf_doc.return_value = mock_pdf
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            mock_load_config.return_value = {
+                "device": "cpu", "md_path": temp_dir, "ocr_enabled": True,
+            }
+            test_pdf = os.path.join(temp_dir, "com_ocr.pdf")
+            with open(test_pdf, "wb") as f:
+                f.write(b"%PDF-1.4 mock content")
+            result = parse_document(test_pdf)
+
+        vazios = [w for w in result["warnings"] if "nenhum texto" in w.lower()]
+        self.assertTrue(vazios, result["warnings"])
+        self.assertNotIn("ligue o ocr", vazios[0].lower())
+
 
 if __name__ == "__main__":
     unittest.main()
