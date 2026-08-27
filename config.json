@@ -4,5 +4,6 @@
   "num_threads": 8,
   "ocr_enabled": true,
   "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
-  "ocr_language": "auto"
+  "ocr_language": "auto",
+  "formula_enrichment": true
 }

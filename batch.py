@@ -259,7 +259,9 @@ def main(argv=None, stdout=None, stderr=None):
         if event.get("type") == "log":
             print(f"[{event.get('level')}] {event.get('message')}", file=stderr)
         elif event.get("type") == "file_start":
-            print(f"[{event['index']}/{event['total']}] {event['file']}",
+            # batch_total, nao total: "total" e o numero de PAGINAS que o
+            # worker manda no progress, e ler a chave errada derrubava o CLI
+            print(f"[{event['index']}/{event['batch_total']}] {event['file']}",
                   file=stderr)
 
     progress_handle = None

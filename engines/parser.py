@@ -309,6 +309,39 @@ def _parse_samsung_note(file_path, config, emit, output_base):
             "warnings": warnings_list}
 
 
+def build_pipeline_options(config, resolved_device):
+    """Monta as opcoes do pipeline do Docling a partir do config.
+
+    Separado de `parse_document` para ser testavel sem converter documento
+    nenhum: e aqui que uma opcao esquecida vira material de matematica sem
+    equacao ("<!-- formula-not-decoded -->" no lugar de cada formula).
+    """
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.datamodel.accelerator_options import (
+        AcceleratorDevice, AcceleratorOptions,
+    )
+    from config_schema import DEFAULT_CONFIG as _SCHEMA
+
+    acc_device = (AcceleratorDevice.CUDA if resolved_device == "cuda"
+                  else AcceleratorDevice.CPU)
+    opts = PdfPipelineOptions()
+    opts.accelerator_options = AcceleratorOptions(
+        device=acc_device,
+        num_threads=config.get("num_threads", _SCHEMA["num_threads"]))
+    # lote 1 em tudo: os modelos do Docling estouram memoria em lote maior, e
+    # um bad_alloc mata o processo inteiro
+    opts.layout_batch_size = 1
+    opts.table_batch_size = 1
+    opts.ocr_batch_size = 1
+    opts.do_table_structure = True
+    opts.do_ocr = False
+    opts.generate_picture_images = True
+    opts.images_scale = 2.0
+    opts.do_formula_enrichment = bool(
+        config.get("formula_enrichment", _SCHEMA["formula_enrichment"]))
+    return opts
+
+
 def parse_document(file_path, on_event=None, config_override=None,
                    output_base=None):
     """Converte o documento. Com on_event, transmite log e progresso ao longo
@@ -459,20 +492,11 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             warnings_list.append(f"EasyOCR initialization warning: {e}")
             emit(type="log", level="warn", message=warnings_list[-1])
             
-        acc_device = AcceleratorDevice.CUDA if resolved_device == "cuda" else AcceleratorDevice.CPU
-        
-        from config_schema import DEFAULT_CONFIG as _SCHEMA
-        num_threads = config.get("num_threads", _SCHEMA["num_threads"])
-        
-        pipeline_opts = PdfPipelineOptions()
-        pipeline_opts.accelerator_options = AcceleratorOptions(device=acc_device, num_threads=num_threads)
-        pipeline_opts.layout_batch_size = 1
-        pipeline_opts.table_batch_size = 1
-        pipeline_opts.ocr_batch_size = 1
-        pipeline_opts.do_table_structure = True
-        pipeline_opts.do_ocr = False
-        pipeline_opts.generate_picture_images = True
-        pipeline_opts.images_scale = 2.0
+        pipeline_opts = build_pipeline_options(config, resolved_device)
+        if pipeline_opts.do_formula_enrichment:
+            emit(type="log", level="info",
+                 message="Enriquecimento de formula ativo (LaTeX). Na primeira "
+                         "vez o modelo e baixado, e a conversao fica mais lenta.")
         
         converter = DocumentConverter(
             format_options={

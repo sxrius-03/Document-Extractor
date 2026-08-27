@@ -47,6 +47,9 @@ DEFAULT_CONFIG = {
     "ocr_enabled": False,
     "tesseract_path": "",
     "ocr_language": "auto",
+    # formula vira LaTeX em vez de "<!-- formula-not-decoded -->". Custa o
+    # download de um modelo na primeira vez e deixa a conversao mais lenta.
+    "formula_enrichment": True,
 }
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),

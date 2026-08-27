@@ -122,6 +122,13 @@ class SettingsPanel(QWidget):
         layout.addWidget(QLabel("Threads:"), 1, 0)
         layout.addWidget(self.spin_threads, 1, 1)
 
+        # sem isto toda equacao vira "<!-- formula-not-decoded -->" no .md
+        self.chk_formula = QCheckBox("Formulas em LaTeX")
+        self.chk_formula.setToolTip(
+            "Converte equacoes em LaTeX. Baixa um modelo na primeira vez e "
+            "deixa a conversao mais lenta.")
+        layout.addWidget(self.chk_formula, 2, 0, 1, 2)
+
         layout.setColumnStretch(1, 1)
         return box
 
@@ -166,6 +173,7 @@ class SettingsPanel(QWidget):
                 min(int(cfg["num_threads"]), self.spin_threads.maximum()))
         )
         self.chk_ocr.setChecked(bool(cfg["ocr_enabled"]))
+        self.chk_formula.setChecked(bool(cfg["formula_enrichment"]))
         # "deixe o caminho do tesseract salvo por padrao": config vazio nasce
         # com a autodeteccao ja preenchida. So no display — gravar aqui seria
         # escrever em disco no startup, e e justamente o que nao pode.
@@ -192,6 +200,7 @@ class SettingsPanel(QWidget):
         self.device_group.buttonClicked.connect(self._save_config)
         self.spin_threads.valueChanged.connect(self._save_config)
         self.chk_ocr.toggled.connect(self._save_config)
+        self.chk_formula.toggled.connect(self._save_config)
         self.ocr_language.currentIndexChanged.connect(self._save_config)
         # Os displays de path sao read-only: quem salva e o proprio seletor,
         # senao cada escolha gravaria duas vezes.
@@ -205,6 +214,7 @@ class SettingsPanel(QWidget):
             "ocr_enabled": self.chk_ocr.isChecked(),
             "tesseract_path": self.tesseract_display.text(),
             "ocr_language": self.ocr_language.currentData() or "auto",
+            "formula_enrichment": self.chk_formula.isChecked(),
         }
 
     def _save_config(self, *_args):

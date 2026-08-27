@@ -274,6 +274,24 @@ class TestCli(unittest.TestCase):
         self.assertEqual(conv.call_args.args[0], [(pdf, None)])
 
 
+class TestCliEcho(unittest.TestCase):
+    """A saida legivel do CLI (sem --json) quebrava com KeyError: o evento
+    file_start carrega batch_total, e o echo lia total."""
+
+    def test_plain_run_prints_progress_without_crashing(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(batch, "convert_batch") as conv:
+            def run(paths, on_event=None, **kwargs):
+                on_event({"type": "file_start", "file": "a.pdf", "index": 1,
+                          "batch_total": 1})
+                return [{"input": "a.pdf", "success": True, "output": "a.md",
+                         "error": None}]
+            conv.side_effect = run
+            code = batch.main(["a.pdf"], stdout=out, stderr=err)
+        self.assertEqual(code, 0)
+        self.assertIn("[1/1]", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 
