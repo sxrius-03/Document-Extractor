@@ -2,12 +2,15 @@ import sys
 import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel, QSplitter,
-    QScrollArea,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QSplitter,
+    QScrollArea, QProgressBar,
 )
 from PyQt6.QtGui import QIcon
 
 from settings_panel import SettingsPanel
+from queue_table import QueueTable
+from log_console import LogConsole
+from pipeline import ExtractionRunner
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -48,13 +51,38 @@ class MainWindow(QMainWindow):
         return scroll
 
     def _build_right_panel(self):
-        # Substituído pela fila de arquivos e stream de logs na Fase 5
         self.right_panel = QWidget()
         layout = QVBoxLayout(self.right_panel)
-        placeholder = QLabel("Drop files to start extraction")
-        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(placeholder)
+
+        self.queue_table = QueueTable()
+        self.log_console = LogConsole()
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)  # sem isto o valor default e -1, nao 0
+
+        layout.addWidget(self.queue_table, 2)
+        layout.addWidget(self.progress_bar)
+        layout.addWidget(self.log_console, 3)
+
+        self.runner = ExtractionRunner(self)
+        self.runner.event_received.connect(self._on_event)
+        self.runner.finished.connect(self._on_finished)
         return self.right_panel
+
+    def _on_event(self, event):
+        if event["type"] == "progress":
+            if event["total"]:
+                self.progress_bar.setValue(
+                    int(event["current"] / event["total"] * 100))
+            return
+        self.log_console.append_event(event)
+
+    def _on_finished(self, result):
+        level = "info" if result.get("success") else "error"
+        message = ("Extracao concluida" if result.get("success")
+                   else result.get("error", "Falhou"))
+        self.log_console.append_event(
+            {"type": "log", "level": level, "message": message})
 
 def main():
     app = QApplication(sys.argv)
