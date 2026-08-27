@@ -216,6 +216,7 @@ def parse_document(file_path, on_event=None):
 
     emit(type="log", level="info",
          message=f"Iniciando {os.path.basename(file_path)}")
+    emit(type="progress", current=0, total=1)
 
     config = load_config()
     device_setting = config.get("device", "auto")
@@ -274,6 +275,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
    ```
 """
         sim_warnings = warnings_list + ["Docling is not installed. Running in simulation mode."]
+        emit(type="progress", current=1, total=1)
         return {
             "success": True,
             "text": mock_markdown,
@@ -422,7 +424,8 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             result = converter.convert(file_path)
             extracted_markdown = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
             extracted_markdown = clean_markdown(extracted_markdown)
-        
+
+        emit(type="progress", current=1, total=1)
         return {
             "success": True,
             "text": extracted_markdown,

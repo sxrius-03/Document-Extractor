@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QIcon
 
-from settings_panel import SettingsPanel
+from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
 from pipeline import ExtractionRunner
@@ -90,11 +90,37 @@ class MainWindow(QMainWindow):
             {"type": "log", "level": level, "message": message})
 
         if self._current_row is not None:
+            source = self.queue_table.file_paths()[self._current_row]
+            if result.get("success"):
+                self._save_markdown(source, result.get("text") or "")
             self.queue_table.set_status(
                 self._current_row, "Done" if result.get("success") else "Failed")
             self._current_row = None
         # um arquivo que falhou nao interrompe a fila: o proximo segue
         self._start_next()
+
+    def _save_markdown(self, source_path, text):
+        """Grava o Markdown extraido em md_path.
+
+        Isto era trabalho da thread de background do app.py Flask, removida na
+        Fase 3 sem substituto: a extracao rodava inteira e nao deixava arquivo.
+        """
+        config = load_merged_config()
+        target_dir = config["md_path"] or os.path.dirname(source_path)
+        name = os.path.splitext(os.path.basename(source_path))[0] + ".md"
+        target = os.path.join(target_dir, name)
+        try:
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            # preserva a mensagem real: "erro ao salvar" generico ja escondeu
+            # causa raiz por horas neste ecossistema
+            self.log_console.append_event({
+                "type": "log", "level": "error",
+                "message": f"Erro ao salvar {target}: {e}"})
+            return
+        self.log_console.append_event({
+            "type": "log", "level": "info", "message": f"Salvo em {target}"})
 
     def process_queue(self):
         """Processa a fila do inicio, um arquivo por vez."""
