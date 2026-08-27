@@ -3,7 +3,7 @@ import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QSplitter,
-    QScrollArea, QProgressBar,
+    QScrollArea, QProgressBar, QPushButton,
 )
 from PyQt6.QtGui import QIcon
 
@@ -59,10 +59,15 @@ class MainWindow(QMainWindow):
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)  # sem isto o valor default e -1, nao 0
+        self.btn_process = QPushButton("Processar fila")
+        self.btn_process.clicked.connect(self.process_queue)
 
         layout.addWidget(self.queue_table, 2)
+        layout.addWidget(self.btn_process)
         layout.addWidget(self.progress_bar)
         layout.addWidget(self.log_console, 3)
+
+        self._current_row = None
 
         self.runner = ExtractionRunner(self)
         self.runner.event_received.connect(self._on_event)
@@ -83,6 +88,28 @@ class MainWindow(QMainWindow):
                    else result.get("error", "Falhou"))
         self.log_console.append_event(
             {"type": "log", "level": level, "message": message})
+
+        if self._current_row is not None:
+            self.queue_table.set_status(
+                self._current_row, "Done" if result.get("success") else "Failed")
+            self._current_row = None
+        # um arquivo que falhou nao interrompe a fila: o proximo segue
+        self._start_next()
+
+    def process_queue(self):
+        """Processa a fila do inicio, um arquivo por vez."""
+        self._start_next()
+
+    def _start_next(self):
+        """Dispara a proxima linha ainda em 'Queued'. Sem nenhuma, para."""
+        for row, path in enumerate(self.queue_table.file_paths()):
+            if self.queue_table.item(row, 1).text() != "Queued":
+                continue
+            self._current_row = row
+            self.queue_table.set_status(row, "Running")
+            self.progress_bar.setValue(0)
+            self.runner.start(path)
+            return
 
 def main():
     app = QApplication(sys.argv)
