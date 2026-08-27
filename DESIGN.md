@@ -36,7 +36,7 @@ perceptual, nao do hex.
 | `accent_hover` | `oklch(0.800 0.120 60)` | `#f6ab6b` | Hover da acao primaria |
 | `accent_ink` | `oklch(0.180 0.030 60)` | `#1b0e04` | Texto sobre preenchimento ambar |
 | `focus` | `oklch(0.780 0.130 60)` | `#f4a25c` | Anel de foco de teclado |
-| `log_warn` | `oklch(0.800 0.130 88)` | `#e1b850` | Log nivel warn |
+| `log_warn` | `oklch(0.800 0.130 88)` | `#e1b850` | Log nivel warn, status Canceled |
 | `log_error` | `oklch(0.680 0.180 25)` | `#f3625d` | Log nivel error, status Failed |
 
 ### Contraste medido
@@ -85,13 +85,27 @@ Vocabulario unico em toda a janela. Todo controle interativo tem os estados
 - **QLineEdit / QSpinBox** — fundo `surface`, borda `border`, raio 6px.
   Read-only usa texto `ink_muted` para dizer visualmente "isto se preenche
   pelo botao ao lado, nao digitando".
-- **QPushButton** — dois papeis. Secundario (`Browse`): fundo `surface`, texto
-  `ink`. Primario (`#btn_process`): fundo `accent`, texto `accent_ink`. Hover
-  clareia; foco desenha anel `focus`; disabled perde saturacao, nunca fica com
-  cor cheia.
+- **QPushButton** — dois papeis. Secundario (`Browse`, `Cancelar`): fundo
+  `surface`, texto `ink`. Primario (`#btn_process`): fundo `accent`, texto
+  `accent_ink`. Hover clareia; foco desenha anel `focus`; disabled perde
+  saturacao, nunca fica com cor cheia.
+  - Os dois botoes de acao ficam na largura natural, alinhados a direita. Em
+    largura total o ambar dominaria a tela em vez de marcar uma acao.
+  - `Processar fila` e `Cancelar` sao mutuamente exclusivos: exatamente um
+    esta habilitado a cada momento, e isso e o indicador de que ha extracao
+    em andamento.
 - **QTableWidget** — grade em `border`, cabecalho em `bg` com texto
-  `ink_muted`, linha selecionada com fundo `accent` translucido. Sem zebra:
+  `ink_muted` alinhado a esquerda como o dado. A coluna Arquivo estica e a
+  Status encolhe para o conteudo: o nome e o dado que importa. Sem zebra:
   a grade ja separa.
+  - **Status colorido**, porque a pergunta real e "o que terminou e o que
+    quebrou": `Queued` em `ink_muted`, `Running` em `accent`, `Done` em `ink`,
+    `Failed` em `log_error`, `Canceled` em `log_warn`. Sem verde — concluir e
+    o esperado, nao conquista.
+  - **Estado vazio** desenhado no `paintEvent` do viewport:
+    `Arraste PDF, DOCX ou PPTX aqui`. Ensina a acao e os formatos aceitos, em
+    vez de deixar area morta. Pintar direto evita um `QLabel` sobreposto que
+    teria de ser reposicionado a cada resize.
 - **QPlainTextEdit (log)** — `surface`, monoespacada, read-only, cor por nivel.
 - **QProgressBar** — trilho `surface`, chunk `accent`, texto centralizado em
   `ink`. Altura contida: e indicador, nao protagonista.
@@ -113,8 +127,19 @@ movimento comunica estado, nao decora. O unico movimento da janela e o
 progresso real da barra e o texto entrando no log. Sem sequencia de entrada,
 sem transicao de pagina, sem celebracao ao concluir.
 
+## Emoji nos titulos de grupo
+
+Os tres `QGroupBox` levam emoji no titulo: 📁 Paths, ⚙️ Processing, 🔍 OCR.
+Decisao do Eduardo (D-03 da Fase 4), confirmada na Fase 6.
+
+Nao e o mesmo que "icone decorativo em botao": sao tres marcadores fixos que
+dao ancora visual aos grupos do painel rolavel, cada um com significado
+distinto, e nunca aparecem em controle interativo. A regra abaixo vale para
+todo o resto.
+
 ## Fora do sistema
 
 Estas coisas foram consideradas e recusadas: card em volta de qualquer coisa,
-icone decorativo em botao, zebra na tabela, sombra em painel, gradiente em
-qualquer lugar, e barra de rolagem custom que quebre o comportamento nativo.
+icone decorativo em **botao ou controle**, zebra na tabela, sombra em painel,
+gradiente em qualquer lugar, e barra de rolagem custom que quebre o
+comportamento nativo.

@@ -6,7 +6,7 @@ Expoe o filtro de formatos suportados e o QTableWidget que aceita drop.
 import os
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
 )
@@ -22,6 +22,7 @@ STATUS_COLORS = {
     "Running": TOKENS["color_accent"],
     "Done": TOKENS["color_ink"],
     "Failed": TOKENS["color_log_error"],
+    "Canceled": TOKENS["color_log_warn"],
 }
 
 
@@ -42,6 +43,9 @@ class QueueTable(QTableWidget):
 
     files_dropped = pyqtSignal(list)
 
+    # o vazio ensina a interface: diz a acao e os formatos aceitos
+    EMPTY_MESSAGE = "Arraste PDF, DOCX ou PPTX aqui"
+
     def __init__(self, parent=None):
         super().__init__(0, 2, parent)
         self.setHorizontalHeaderLabels(["Arquivo", "Status"])
@@ -58,6 +62,26 @@ class QueueTable(QTableWidget):
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
         self._paths = []
+
+    # ------------------------------------------------------------ empty state
+
+    def shows_empty_state(self):
+        return self.rowCount() == 0
+
+    def paintEvent(self, event):
+        """Desenha a dica sobre o viewport vazio.
+
+        Pintar direto evita um QLabel sobreposto que teria de ser reposicionado
+        a cada resize.
+        """
+        super().paintEvent(event)
+        if not self.shows_empty_state():
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(QColor(TOKENS["color_ink_muted"]))
+        painter.drawText(self.viewport().rect(),
+                         Qt.AlignmentFlag.AlignCenter, self.EMPTY_MESSAGE)
+        painter.end()
 
     # -------------------------------------------------------------- drag/drop
 

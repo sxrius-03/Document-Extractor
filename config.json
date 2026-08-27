@@ -3,7 +3,7 @@
   "md_path": "C:/Users/oedua/Desktop",
   "img_path": "",
   "num_threads": 1,
-  "ocr_enabled": false,
+  "ocr_enabled": true,
   "tesseract_path": "",
   "ocr_language": "por"
 }

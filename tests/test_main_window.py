@@ -110,5 +110,77 @@ class TestQueueProcessing(unittest.TestCase):
         self.assertEqual(len(self.started), 1)
 
 
+class TestCancel(unittest.TestCase):
+    """cancel() existia e tinha teste, mas nada na UI o alcancava."""
+
+    def setUp(self):
+        self.window = MainWindow()
+        self.started = []
+        self.canceled = []
+        self.window.runner.start = self.started.append
+        self.window.runner.cancel = lambda: self.canceled.append(True)
+
+    def test_cancel_button_exists(self):
+        self.assertIsNotNone(self.window.btn_cancel)
+
+    def test_cancel_is_disabled_while_nothing_runs(self):
+        self.assertFalse(self.window.btn_cancel.isEnabled())
+
+    def test_cancel_enables_once_processing_starts(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.assertTrue(self.window.btn_cancel.isEnabled())
+
+    def test_process_is_disabled_while_running(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.assertFalse(self.window.btn_process.isEnabled())
+
+    def test_cancel_terminates_the_process(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.assertEqual(self.canceled, [True])
+
+    def test_cancel_marks_the_running_row(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.assertEqual(self.window.queue_table.item(0, 1).text(), "Canceled")
+
+    def test_cancel_does_not_start_the_next_file(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf", "C:/docs/b.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.assertEqual(self.started, ["C:/docs/a.pdf"])
+
+    def test_cancel_restores_the_buttons(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.assertTrue(self.window.btn_process.isEnabled())
+        self.assertFalse(self.window.btn_cancel.isEnabled())
+
+    def test_cancel_is_logged(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.assertIn("cancel", self.window.log_console.toPlainText().lower())
+
+    def test_buttons_reset_when_the_queue_finishes(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.runner.finished.emit({"type": "result", "success": True})
+        self.assertTrue(self.window.btn_process.isEnabled())
+        self.assertFalse(self.window.btn_cancel.isEnabled())
+
+    def test_canceled_row_can_be_processed_again(self):
+        self.window.queue_table.add_files(["C:/docs/a.pdf"])
+        self.window.process_queue()
+        self.window.btn_cancel.click()
+        self.window.process_queue()
+        self.assertEqual(self.started, ["C:/docs/a.pdf", "C:/docs/a.pdf"])
+
+
 if __name__ == "__main__":
     unittest.main()

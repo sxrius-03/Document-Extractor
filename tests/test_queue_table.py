@@ -79,6 +79,30 @@ class TestQueueTable(unittest.TestCase):
         self.assertTrue(item.textAlignment() & Qt.AlignmentFlag.AlignLeft)
 
 
+class TestEmptyState(unittest.TestCase):
+    """Fila vazia era area morta. O vazio tem de ensinar a interface."""
+
+    def setUp(self):
+        self.table = QueueTable()
+
+    def test_empty_message_names_the_accepted_formats(self):
+        message = self.table.EMPTY_MESSAGE.lower()
+        for ext in ("pdf", "docx", "pptx"):
+            self.assertIn(ext, message)
+
+    def test_empty_message_says_what_to_do(self):
+        self.assertIn("arraste", self.table.EMPTY_MESSAGE.lower())
+
+    def test_shows_empty_state_only_while_there_are_no_rows(self):
+        self.assertTrue(self.table.shows_empty_state())
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertFalse(self.table.shows_empty_state())
+
+    def test_painting_an_empty_table_does_not_crash(self):
+        self.table.resize(400, 200)
+        self.table.grab()          # forca o paintEvent
+
+
 class TestStatusColors(unittest.TestCase):
     """Saber num olhar o que terminou e o que quebrou e a razao da tabela."""
 

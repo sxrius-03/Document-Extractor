@@ -65,10 +65,15 @@ class MainWindow(QMainWindow):
         self.btn_process.setObjectName("btn_process")
         self.btn_process.clicked.connect(self.process_queue)
 
-        # o botao fica na largura natural, alinhado a direita: em largura
+        self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.clicked.connect(self.cancel_processing)
+
+        # os botoes ficam na largura natural, alinhados a direita: em largura
         # total o ambar dominaria a tela em vez de marcar uma acao
         actions = QHBoxLayout()
         actions.addStretch(1)
+        actions.addWidget(self.btn_cancel)
         actions.addWidget(self.btn_process)
 
         layout.addWidget(self.queue_table, 2)
@@ -132,8 +137,35 @@ class MainWindow(QMainWindow):
             "type": "log", "level": "info", "message": f"Salvo em {target}"})
 
     def process_queue(self):
-        """Processa a fila do inicio, um arquivo por vez."""
+        """Processa a fila do inicio, um arquivo por vez.
+
+        Linhas canceladas voltam para a fila: cancelar foi decisao do usuario,
+        e clicar em processar de novo e o jeito natural de retomar. Done e
+        Failed ficam como estao.
+        """
+        for row in range(self.queue_table.rowCount()):
+            if self.queue_table.item(row, 1).text() == "Canceled":
+                self.queue_table.set_status(row, "Queued")
         self._start_next()
+
+    def cancel_processing(self):
+        """Derruba o processo em andamento e para a fila onde esta.
+
+        Cancelar e uma decisao do usuario, nao uma falha: a fila nao avanca
+        para o proximo arquivo como faria depois de um erro.
+        """
+        self.runner.cancel()
+        if self._current_row is not None:
+            self.queue_table.set_status(self._current_row, "Canceled")
+            self._current_row = None
+        self.log_console.append_event({
+            "type": "log", "level": "warn", "message": "Extracao cancelada"})
+        self.progress_bar.setValue(0)
+        self._set_running(False)
+
+    def _set_running(self, running):
+        self.btn_process.setEnabled(not running)
+        self.btn_cancel.setEnabled(running)
 
     def _start_next(self):
         """Dispara a proxima linha ainda em 'Queued'. Sem nenhuma, para."""
@@ -143,8 +175,10 @@ class MainWindow(QMainWindow):
             self._current_row = row
             self.queue_table.set_status(row, "Running")
             self.progress_bar.setValue(0)
+            self._set_running(True)
             self.runner.start(path)
             return
+        self._set_running(False)
 
 def main():
     app = QApplication(sys.argv)
