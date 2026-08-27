@@ -270,8 +270,79 @@ class TestCli(unittest.TestCase):
         with patch.object(batch, "convert_batch", return_value=[]) as conv:
             batch.main([os.path.join(self.dir, "*.pdf"), "--out", self.dir,
                         "--json"], stdout=io.StringIO())
-        self.assertEqual(conv.call_args.args[0], [pdf])
+        # o par carrega a raiz da arvore; glob nao tem raiz
+        self.assertEqual(conv.call_args.args[0], [(pdf, None)])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFolderMirroring(unittest.TestCase):
+    """Uma pasta com subpastas entra; a mesma arvore sai do outro lado.
+
+    Achatar tudo numa pasta so destroi a organizacao que o usuario ja tinha
+    (e faz dois "Handout 001" de unidades diferentes colidirem pelo nome).
+    """
+
+    def setUp(self):
+        self.out = tempfile.mkdtemp(prefix="de_out_")
+        self.src = tempfile.mkdtemp(prefix="de_tree_")
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.addCleanup(shutil.rmtree, self.src, True)
+        self._touch("raiz.pdf")
+        self._touch(os.path.join("Unidade I", "a.pdf"))
+        self._touch(os.path.join("Unidade II", "sub", "b.docx"))
+        self._touch(os.path.join("Unidade II", "leiame.txt"))
+
+    def _touch(self, relative):
+        path = os.path.join(self.src, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with io.open(path, "w", encoding="utf-8") as handle:
+            handle.write("x")
+        return path
+
+    def test_expand_walks_a_directory_and_keeps_the_root(self):
+        pairs = batch.expand_inputs([self.src])
+        found = sorted(os.path.relpath(p, self.src) for p, _ in pairs)
+        self.assertEqual(found, sorted([
+            os.path.join("Unidade I", "a.pdf"),
+            os.path.join("Unidade II", "sub", "b.docx"),
+            "raiz.pdf"]))
+        self.assertTrue(all(root == self.src for _, root in pairs))
+
+    def test_expand_keeps_plain_files_rootless(self):
+        self.assertEqual(batch.expand_inputs(["a.pdf"]), [("a.pdf", None)])
+
+    def test_output_mirrors_the_input_tree(self):
+        with patch.object(batch, "_run_one",
+                          side_effect=lambda p, **k: {"success": True,
+                                                      "text": "# t"}):
+            batch.convert_batch(batch.expand_inputs([self.src]), md_dir=self.out)
+        for relative in ["raiz.md",
+                         os.path.join("Unidade I", "a.md"),
+                         os.path.join("Unidade II", "sub", "b.md")]:
+            self.assertTrue(os.path.exists(os.path.join(self.out, relative)),
+                            f"faltou {relative}")
+
+    def test_images_follow_the_markdown_into_the_mirrored_folder(self):
+        """O parser deriva a pasta de imagens de md_path, entao md_path tem de
+        chegar ao worker ja apontando para a subpasta espelhada."""
+        seen = {}
+
+        def spy(path, config_override=None, **kwargs):
+            seen[os.path.basename(path)] = config_override["md_path"]
+            return {"success": True, "text": "# t"}
+
+        with patch.object(batch, "_run_one", side_effect=spy):
+            batch.convert_batch(batch.expand_inputs([self.src]), md_dir=self.out)
+        self.assertEqual(seen["a.pdf"], os.path.join(self.out, "Unidade I"))
+        self.assertEqual(seen["raiz.pdf"], self.out)
+
+    def test_flat_file_list_still_lands_flat(self):
+        """Nao regride o caso antigo: sem pasta de origem, sem espelho."""
+        with patch.object(batch, "_run_one",
+                          return_value={"success": True, "text": "# t"}):
+            batch.convert_batch([os.path.join(self.src, "Unidade I", "a.pdf")],
+                                md_dir=self.out)
+        self.assertEqual(os.listdir(self.out), ["a.md"])

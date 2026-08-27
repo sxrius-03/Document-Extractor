@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
 )
 
+from batch import expand_inputs
 from config_schema import SUPPORTED_EXTENSIONS  # noqa: F401
 from theme import TOKENS
 
@@ -26,15 +27,26 @@ STATUS_COLORS = {
 
 
 def supported_paths(urls):
-    """Filtra QUrls, devolvendo so caminhos locais de formato suportado."""
-    paths = []
+    """Filtra QUrls e devolve pares `(caminho, raiz)` de formato suportado.
+
+    Pasta solta na fila entra inteira, subpastas incluidas, e a raiz viaja
+    junto: e ela que faz a saida repetir a arvore de entrada em vez de
+    achatar tudo numa pasta so. Arquivo avulso nao tem raiz.
+
+    A expansao e a mesma da CLI (`batch.expand_inputs`) de proposito: duas
+    implementacoes divergem, e a GUI passaria a enfileirar coisa diferente do
+    lote headless.
+    """
+    pairs = []
     for url in urls:
         if not url.isLocalFile():
             continue
         path = url.toLocalFile()
-        if os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS:
-            paths.append(path)
-    return paths
+        if os.path.isdir(path):
+            pairs.extend(expand_inputs([path]))
+        elif os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS:
+            pairs.append((path, None))
+    return pairs
 
 
 class QueueTable(QTableWidget):
@@ -43,7 +55,7 @@ class QueueTable(QTableWidget):
     files_dropped = pyqtSignal(list)
 
     # o vazio ensina a interface: diz a acao e os formatos aceitos
-    EMPTY_MESSAGE = "Arraste PDF, DOCX ou PPTX aqui"
+    EMPTY_MESSAGE = "Arraste PDF, DOCX, PPTX — ou uma pasta inteira — aqui"
 
     def __init__(self, parent=None):
         super().__init__(0, 2, parent)
@@ -61,6 +73,7 @@ class QueueTable(QTableWidget):
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
         self._paths = []
+        self._roots = {}
 
     # ------------------------------------------------------------ empty state
 
@@ -109,19 +122,39 @@ class QueueTable(QTableWidget):
     # ------------------------------------------------------------------- api
 
     def add_files(self, paths):
-        """Acrescenta caminhos ainda ausentes. Devolve os que entraram."""
+        """Acrescenta caminhos ainda ausentes. Devolve os que entraram.
+
+        Aceita caminho solto e o par `(caminho, raiz)` de `supported_paths`.
+        """
         added = []
-        for path in paths:
+        for item in paths:
+            path, root = item if isinstance(item, tuple) else (item, None)
             if path in self._paths:
                 continue
             row = self.rowCount()
             self.insertRow(row)
-            self.setItem(row, 0, QTableWidgetItem(os.path.basename(path)))
+            self.setItem(row, 0, QTableWidgetItem(self._label(path, root)))
             self.setItem(row, 1, QTableWidgetItem("Queued"))
             self._paths.append(path)
+            self._roots[path] = root
             added.append(path)
             self.set_status(row, "Queued")
         return added
+
+    @staticmethod
+    def _label(path, root):
+        """Nome exibido: relativo a raiz quando veio de uma pasta.
+
+        So o basename apagaria a diferenca entre dez "aula.pdf" de unidades
+        diferentes na mesma fila.
+        """
+        if not root:
+            return os.path.basename(path)
+        return os.path.relpath(path, root)
+
+    def root_for(self, path):
+        """Pasta de origem do arquivo, ou None se ele entrou avulso."""
+        return self._roots.get(path)
 
     def set_status(self, row, status):
         item = self.item(row, 1)

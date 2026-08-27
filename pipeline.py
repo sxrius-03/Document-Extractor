@@ -32,12 +32,13 @@ class ExtractionRunner(QObject):
     def is_running(self):
         return self._process is not None and self._process.is_alive()
 
-    def start(self, file_path):
+    def start(self, file_path, config_override=None):
         if self.is_running():
             raise RuntimeError("Ja existe uma extracao em andamento")
         self._queue = Queue()
-        self._process = Process(target=parser_worker,
-                                args=(file_path, self._queue), daemon=True)
+        self._process = Process(
+            target=parser_worker,
+            args=(file_path, self._queue, config_override), daemon=True)
         self._process.start()
         self._timer.start()
 

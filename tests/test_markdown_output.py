@@ -30,7 +30,7 @@ class TestMarkdownIsWrittenToDisk(unittest.TestCase):
         self.patcher = patch.object(parser, "CONFIG_PATH", self.cfg)
         self.patcher.start()
         self.window = MainWindow()
-        self.window.runner.start = lambda _path: None
+        self.window.runner.start = lambda _path, config_override=None: None
 
     def tearDown(self):
         self.patcher.stop()
@@ -65,8 +65,12 @@ class TestMarkdownIsWrittenToDisk(unittest.TestCase):
         self.assertIn("relatorio.md", self.window.log_console.toPlainText())
 
     def test_unwritable_md_path_surfaces_an_error_instead_of_crashing(self):
+        # md_path apontando para um ARQUIVO: pasta que so nao existe agora e
+        # criada (a arvore espelhada depende disso), entao nao serve de caso
+        blocker = os.path.join(self.out, "bloqueio")
+        io.open(blocker, "w", encoding="utf-8").close()
         with io.open(self.cfg, "w", encoding="utf-8") as f:
-            json.dump({"device": "cpu", "md_path": os.path.join(self.out, "nao_existe"),
+            json.dump({"device": "cpu", "md_path": blocker,
                        "img_path": "", "num_threads": 1, "ocr_enabled": False,
                        "tesseract_path": "", "ocr_language": "por"}, f)
         self._finish({"type": "result", "success": True, "text": "# t"})
@@ -88,3 +92,56 @@ class TestProgressOnShortDocuments(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMirroredSaveFromTheWindow(unittest.TestCase):
+    """A fila da GUI respeita a arvore da pasta de origem, igual ao lote."""
+
+    def setUp(self):
+        self.out = tempfile.mkdtemp(prefix="de_mdout_")
+        self.src = tempfile.mkdtemp(prefix="de_mdsrc_")
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.addCleanup(shutil.rmtree, self.src, True)
+        os.makedirs(os.path.join(self.src, "Unidade I"))
+        self.nested = os.path.join(self.src, "Unidade I", "aula.pdf")
+        open(self.nested, "w").close()
+
+        self.cfg = os.path.join(self.out, "config.json")
+        with io.open(self.cfg, "w", encoding="utf-8") as f:
+            json.dump({"device": "cpu", "md_path": self.out, "num_threads": 1,
+                       "ocr_enabled": False, "tesseract_path": "",
+                       "ocr_language": "por"}, f)
+        self.patchers = [patch.object(parser, "CONFIG_PATH", self.cfg),
+                         patch("config_schema.CONFIG_PATH", self.cfg)]
+        for patcher in self.patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.window = MainWindow()
+        self.started = []
+        self.window.runner.start = lambda path, config_override=None: \
+            self.started.append((path, config_override))
+
+    def _run_nested(self):
+        self.window.queue_table.add_files([(self.nested, self.src)])
+        self.window.process_queue()
+        self.window.runner.finished.emit(
+            {"type": "result", "success": True, "text": "# aula"})
+
+    def test_markdown_lands_in_the_mirrored_subfolder(self):
+        self._run_nested()
+        self.assertTrue(os.path.exists(
+            os.path.join(self.out, "Unidade I", "aula.md")))
+
+    def test_worker_receives_the_mirrored_md_path_so_images_follow(self):
+        self.window.queue_table.add_files([(self.nested, self.src)])
+        self.window.process_queue()
+        self.assertEqual(self.started[0][1]["md_path"],
+                         os.path.join(self.out, "Unidade I"))
+
+    def test_file_without_root_still_lands_flat(self):
+        self.window.queue_table.add_files(["C:/docs/solto.pdf"])
+        self.window.process_queue()
+        self.window.runner.finished.emit(
+            {"type": "result", "success": True, "text": "# solto"})
+        self.assertTrue(os.path.exists(os.path.join(self.out, "solto.md")))

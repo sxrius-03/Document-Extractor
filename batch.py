@@ -67,10 +67,30 @@ def _run_one(path, on_event=None, config_override=None,
         proc.join(timeout=5)
 
 
+def _destination(path, root, target_dir):
+    """Pasta de saida de um arquivo, espelhando a arvore de origem.
+
+    Sem raiz (arquivo solto), nada a espelhar. Com raiz, o subcaminho da
+    origem se repete no destino, e as imagens vao junto porque o parser deriva
+    a pasta delas do `md_path` que recebe aqui.
+    """
+    base = target_dir or os.path.dirname(os.path.abspath(path))
+    if not root:
+        return base
+    relative = os.path.relpath(os.path.dirname(os.path.abspath(path)),
+                               os.path.abspath(root))
+    if relative == os.curdir:
+        return base
+    return os.path.join(base, relative)
+
+
 def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                   timeout=DEFAULT_TIMEOUT_S):
     """Converte cada caminho para Markdown. Devolve uma lista de dicts com
     `input`, `success`, `output` e `error`.
+
+    Cada item de `paths` e um caminho, ou o par `(caminho, raiz)` que
+    `_expand` produz para entradas que eram pastas.
 
     Falha de um arquivo nao interrompe os demais: num lote grande, um
     bad_alloc na pagina 300 de um documento nao pode custar o resto.
@@ -86,7 +106,11 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
     if target_dir:
         os.makedirs(target_dir, exist_ok=True)
 
-    total = len(paths)
+    # aceita caminho solto e par (caminho, raiz) na mesma lista
+    entries = [item if isinstance(item, tuple) else (item, None)
+               for item in paths]
+
+    total = len(entries)
     results = []
 
     def emit(event):
@@ -101,7 +125,7 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
               "batch_total": total, "success": entry["success"],
               "output": entry["output"], "error": entry["error"]})
 
-    for index, path in enumerate(paths, start=1):
+    for index, (path, root) in enumerate(entries, start=1):
         emit({"type": "file_start", "file": path, "index": index,
               "batch_total": total})
 
@@ -128,7 +152,13 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
             emit({**event, "file": _path, "index": _index,
                   "batch_total": total})
 
-        outcome = _run_one(path, on_event=tag, config_override=cfg,
+        # o destino precisa existir ANTES da conversao: o worker deriva de
+        # md_path a pasta onde grava as imagens recortadas
+        destination = _destination(path, root, target_dir)
+        os.makedirs(destination, exist_ok=True)
+        file_cfg = dict(cfg, md_path=destination)
+
+        outcome = _run_one(path, on_event=tag, config_override=file_cfg,
                            timeout=timeout)
         if not outcome.get("success"):
             finish(path, index, {
@@ -136,8 +166,6 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                 "error": outcome.get("error") or "Falha sem mensagem"})
             continue
 
-        destination = target_dir or os.path.dirname(os.path.abspath(path))
-        os.makedirs(destination, exist_ok=True)
         target = os.path.join(
             destination, os.path.splitext(os.path.basename(path))[0] + ".md")
         try:
@@ -155,18 +183,32 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
     return results
 
 
-def _expand(patterns):
-    """Expande globs. O shell do Windows nao expande por conta propria."""
-    paths = []
+def expand_inputs(patterns):
+    """Expande globs e pastas. Devolve pares `(caminho, raiz)`.
+
+    A raiz e a pasta que o usuario mandou converter, e so existe quando a
+    entrada foi uma pasta: e ela que define o caminho relativo do arquivo, e
+    portanto a arvore espelhada na saida. Arquivo solto nao tem raiz e cai
+    direto no destino, como sempre caiu.
+
+    O shell do Windows nao expande glob por conta propria.
+    """
+    pairs = []
     for pattern in patterns:
-        if any(ch in pattern for ch in "*?["):
-            paths.extend(sorted(glob.glob(pattern)))
+        if os.path.isdir(pattern):
+            root = os.path.abspath(pattern)
+            for folder, _dirs, files in os.walk(root):
+                for name in sorted(files):
+                    if os.path.splitext(name)[1].lower() in SUPPORTED_EXTENSIONS:
+                        pairs.append((os.path.join(folder, name), root))
+        elif any(ch in pattern for ch in "*?["):
+            pairs.extend((path, None) for path in sorted(glob.glob(pattern)))
         else:
             # caminho literal segue adiante mesmo sem existir: convert_batch
             # reporta o arquivo que faltou, o que serve melhor a um agente do
             # que um exit code generico para o lote inteiro
-            paths.append(pattern)
-    return paths
+            pairs.append((pattern, None))
+    return pairs
 
 
 def main(argv=None, stdout=None, stderr=None):
@@ -195,7 +237,7 @@ def main(argv=None, stdout=None, stderr=None):
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     args = parser.parse_args(argv)
 
-    paths = _expand(args.inputs)
+    paths = expand_inputs(args.inputs)
     if not paths:
         # falha fechada: lote vazio e erro, nao sucesso silencioso
         print("Nenhum arquivo de entrada encontrado.", file=stderr)

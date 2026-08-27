@@ -25,7 +25,7 @@ class TestSupportedPaths(unittest.TestCase):
                 QUrl.fromLocalFile("C:/docs/img.png")]
         result = supported_paths(urls)
         self.assertEqual(len(result), 1)
-        self.assertTrue(result[0].endswith("a.pdf"))
+        self.assertTrue(result[0][0].endswith("a.pdf"))
 
     def test_extension_match_is_case_insensitive(self):
         urls = [QUrl.fromLocalFile("C:/docs/REPORT.PDF")]
@@ -135,3 +135,44 @@ class TestStatusColors(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFolderDrop(unittest.TestCase):
+    """Soltar uma pasta na fila enfileira os arquivos suportados de dentro
+    dela, incluindo os das subpastas, e guarda de qual raiz cada um veio."""
+
+    def setUp(self):
+        import shutil, tempfile
+        self.root = tempfile.mkdtemp(prefix="de_drop_")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "Unidade I"))
+        for relative in ["capa.pdf", os.path.join("Unidade I", "aula.pdf"),
+                         os.path.join("Unidade I", "leiame.txt")]:
+            open(os.path.join(self.root, relative), "w").close()
+        self.table = QueueTable()
+
+    def test_folder_url_expands_into_its_supported_files(self):
+        pairs = supported_paths([QUrl.fromLocalFile(self.root)])
+        names = sorted(os.path.basename(p) for p, _ in pairs)
+        self.assertEqual(names, ["aula.pdf", "capa.pdf"])
+
+    def test_files_dropped_alone_have_no_root(self):
+        pairs = supported_paths([QUrl.fromLocalFile("C:/docs/a.pdf")])
+        self.assertEqual(pairs, [("C:/docs/a.pdf", None)])
+
+    def test_table_remembers_the_root_of_each_file(self):
+        self.table.add_files(supported_paths([QUrl.fromLocalFile(self.root)]))
+        nested = os.path.join(self.root, "Unidade I", "aula.pdf")
+        self.assertEqual(self.table.root_for(nested), self.root)
+
+    def test_rootless_file_reports_no_root(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertIsNone(self.table.root_for("C:/docs/a.pdf"))
+
+    def test_row_shows_the_path_relative_to_the_root(self):
+        """Com dez "aula.pdf" de unidades diferentes na fila, so o basename
+        deixa a lista ilegivel."""
+        self.table.add_files(supported_paths([QUrl.fromLocalFile(self.root)]))
+        labels = {self.table.item(row, 0).text()
+                  for row in range(self.table.rowCount())}
+        self.assertIn(os.path.join("Unidade I", "aula.pdf"), labels)

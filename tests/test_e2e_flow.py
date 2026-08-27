@@ -42,7 +42,8 @@ class TestEndToEndFlow(unittest.TestCase):
         self.patcher.start()
         self.window = MainWindow()
         self.started = []
-        self.window.runner.start = self.started.append
+        self.window.runner.start = (
+            lambda path, config_override=None: self.started.append(path))
 
     def tearDown(self):
         self.patcher.stop()

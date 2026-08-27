@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -58,7 +59,8 @@ class TestQueueProcessing(unittest.TestCase):
         self.window = MainWindow()
         self.started = []
         # nao sobe processo de verdade: o que se testa e o roteamento da fila
-        self.window.runner.start = self.started.append
+        self.window.runner.start = (
+            lambda path, config_override=None: self.started.append(path))
 
     def test_start_button_exists(self):
         self.assertIsNotNone(self.window.btn_process)
@@ -117,7 +119,8 @@ class TestCancel(unittest.TestCase):
         self.window = MainWindow()
         self.started = []
         self.canceled = []
-        self.window.runner.start = self.started.append
+        self.window.runner.start = (
+            lambda path, config_override=None: self.started.append(path))
         self.window.runner.cancel = lambda: self.canceled.append(True)
 
     def test_cancel_button_exists(self):
@@ -184,3 +187,33 @@ class TestCancel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAddFolderButton(unittest.TestCase):
+    """Arrastar pasta ja funciona, mas nem todo mundo arrasta: o botao e o
+    caminho descoberto por quem abre a janela sem saber que pode."""
+
+    def setUp(self):
+        self.window = MainWindow()
+
+    def test_window_has_an_add_folder_button(self):
+        self.assertTrue(self.window.btn_add_folder.isEnabled())
+
+    def test_choosing_a_folder_queues_its_files_with_the_root(self):
+        import shutil, tempfile
+        root = tempfile.mkdtemp(prefix="de_pick_")
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "sub"))
+        open(os.path.join(root, "sub", "a.pdf"), "w").close()
+
+        with patch("main.QFileDialog.getExistingDirectory", return_value=root):
+            self.window.add_folder()
+
+        nested = os.path.join(root, "sub", "a.pdf")
+        self.assertEqual(self.window.queue_table.file_paths(), [nested])
+        self.assertEqual(self.window.queue_table.root_for(nested), root)
+
+    def test_canceling_the_dialog_queues_nothing(self):
+        with patch("main.QFileDialog.getExistingDirectory", return_value=""):
+            self.window.add_folder()
+        self.assertEqual(self.window.queue_table.rowCount(), 0)

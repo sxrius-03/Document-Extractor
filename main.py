@@ -3,10 +3,11 @@ import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
-    QScrollArea, QProgressBar, QPushButton,
+    QScrollArea, QProgressBar, QPushButton, QFileDialog,
 )
 from PyQt6.QtGui import QIcon
 
+from batch import _destination, expand_inputs
 from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
@@ -65,6 +66,9 @@ class MainWindow(QMainWindow):
         self.btn_process.setObjectName("btn_process")
         self.btn_process.clicked.connect(self.process_queue)
 
+        self.btn_add_folder = QPushButton("Adicionar pasta")
+        self.btn_add_folder.clicked.connect(self.add_folder)
+
         self.btn_cancel = QPushButton("Cancelar")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel_processing)
@@ -72,6 +76,7 @@ class MainWindow(QMainWindow):
         # os botoes ficam na largura natural, alinhados a direita: em largura
         # total o ambar dominaria a tela em vez de marcar uma acao
         actions = QHBoxLayout()
+        actions.addWidget(self.btn_add_folder)
         actions.addStretch(1)
         actions.addWidget(self.btn_cancel)
         actions.addWidget(self.btn_process)
@@ -87,6 +92,20 @@ class MainWindow(QMainWindow):
         self.runner.event_received.connect(self._on_event)
         self.runner.finished.connect(self._on_finished)
         return self.right_panel
+
+    def add_folder(self):
+        """Enfileira uma pasta inteira, subpastas incluidas.
+
+        A raiz escolhida viaja com cada arquivo: e ela que faz a saida repetir
+        a arvore de entrada em vez de achatar tudo numa pasta so.
+        """
+        folder = QFileDialog.getExistingDirectory(self, "Escolher pasta")
+        if not folder:
+            return
+        added = self.queue_table.add_files(expand_inputs([folder]))
+        self.log_console.append_event({
+            "type": "log", "level": "info",
+            "message": f"{len(added)} arquivo(s) adicionados de {folder}"})
 
     def _on_event(self, event):
         if event["type"] == "progress":
@@ -113,17 +132,33 @@ class MainWindow(QMainWindow):
         # um arquivo que falhou nao interrompe a fila: o proximo segue
         self._start_next()
 
+    def _target_dir(self, source_path):
+        """Pasta de destino deste arquivo.
+
+        Arquivo vindo de uma pasta arrastada reproduz o subcaminho dela dentro
+        de md_path; arquivo avulso cai direto em md_path, como sempre. Mesma
+        regra do lote headless — dividir isso em duas implementacoes so faria
+        GUI e CLI divergirem.
+        """
+        config = load_merged_config()
+        base = config["md_path"] or os.path.dirname(source_path)
+        return _destination(source_path,
+                            self.queue_table.root_for(source_path), base)
+
     def _save_markdown(self, source_path, text):
         """Grava o Markdown extraido em md_path.
 
         Isto era trabalho da thread de background do app.py Flask, removida na
         Fase 3 sem substituto: a extracao rodava inteira e nao deixava arquivo.
         """
-        config = load_merged_config()
-        target_dir = config["md_path"] or os.path.dirname(source_path)
+        target_dir = self._target_dir(source_path)
         name = os.path.splitext(os.path.basename(source_path))[0] + ".md"
         target = os.path.join(target_dir, name)
         try:
+            # a subpasta espelhada pode nao existir ainda; criar aqui dentro
+            # do try porque md_path apontando para um ARQUIVO tambem cai como
+            # OSError, e isso tem de virar mensagem, nao stack trace
+            os.makedirs(target_dir, exist_ok=True)
             with open(target, "w", encoding="utf-8") as f:
                 f.write(text)
         except OSError as e:
@@ -176,7 +211,10 @@ class MainWindow(QMainWindow):
             self.queue_table.set_status(row, "Running")
             self.progress_bar.setValue(0)
             self._set_running(True)
-            self.runner.start(path)
+            # o worker precisa do destino ja espelhado: e de md_path que ele
+            # deriva a subpasta das imagens recortadas
+            self.runner.start(path, config_override=dict(
+                load_merged_config(), md_path=self._target_dir(path)))
             return
         self._set_running(False)
 
