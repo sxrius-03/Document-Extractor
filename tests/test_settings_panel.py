@@ -12,11 +12,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 import engines.parser as parser
+import config_schema
 from settings_panel import (
     DEFAULT_CONFIG, SettingsPanel, _is_writable_dir, load_merged_config,
 )
 
 _app = QApplication.instance() or QApplication([])
+
+# Caminhos ficticios: os testes so verificam o transporte do valor, nunca
+# executam o binario.
+DETECTED_TESSERACT = "C:/detectado/tesseract.exe"
+CONFIGURED_TESSERACT = "D:/escolhido/tesseract.exe"
 
 
 class TestWritableDir(unittest.TestCase):
@@ -82,7 +88,7 @@ class TestSettingsPanelConfig(unittest.TestCase):
         panel = SettingsPanel()
         self.assertEqual(panel.device_group.checkedId(), 2)   # gpu
         self.assertEqual(panel.md_path_display.text(), "C:/x")
-        self.assertEqual(panel.ocr_language.text(), "auto")
+        self.assertEqual(panel.ocr_language.currentData(), "auto")
 
     def test_changing_the_device_persists_immediately(self):
         panel = SettingsPanel()
@@ -99,23 +105,66 @@ class TestSettingsPanelConfig(unittest.TestCase):
         panel.chk_ocr.setChecked(True)
         self.assertTrue(self._saved()["ocr_enabled"])
 
-    def test_blank_language_falls_back_to_por(self):
+    def test_language_is_a_closed_list_with_auto_first(self):
+        """Campo livre deixava digitar "pt", que nao existe no Tesseract (o
+        codigo e "por"): o OCR rodava no idioma errado sem um aviso."""
         panel = SettingsPanel()
-        panel.ocr_language.setText("   ")
-        self.assertEqual(self._saved()["ocr_language"], "por")
+        self.assertEqual(panel.ocr_language.itemData(0), "auto")
+        codes = [panel.ocr_language.itemData(i)
+                 for i in range(panel.ocr_language.count())]
+        self.assertNotIn("pt", codes)
+        for lang in config_schema.installed_languages():
+            if lang != "osd":
+                self.assertIn(lang, codes)
+
+    def test_osd_is_not_offered_as_a_language(self):
+        panel = SettingsPanel()
+        codes = [panel.ocr_language.itemData(i)
+                 for i in range(panel.ocr_language.count())]
+        self.assertNotIn("osd", codes)
+
+    def test_language_not_installed_still_shows_instead_of_resetting(self):
+        with io.open(self.cfg, "w", encoding="utf-8") as f:
+            json.dump({"ocr_language": "jpn"}, f)
+        panel = SettingsPanel()
+        self.assertEqual(panel.ocr_language.currentData(), "jpn")
+
+    def test_tesseract_autofills_when_the_config_is_empty(self):
+        with patch.object(config_schema, "resolve_tesseract",
+                          return_value=DETECTED_TESSERACT):
+            panel = SettingsPanel()
+        self.assertEqual(panel.tesseract_display.text(), DETECTED_TESSERACT)
+
+    def test_the_autofilled_tesseract_gets_persisted_on_the_next_save(self):
+        """O startup nao pode escrever em disco, entao o caminho detectado so
+        vira arquivo na primeira alteracao. Se ele nao viajasse junto, a GUI
+        mostraria um caminho que o config nunca teve."""
+        with patch.object(config_schema, "resolve_tesseract",
+                          return_value=DETECTED_TESSERACT):
+            panel = SettingsPanel()
+        panel.rb_cpu.click()
+        self.assertEqual(self._saved()["tesseract_path"], DETECTED_TESSERACT)
+
+    def test_a_configured_tesseract_is_not_overwritten_by_autodetection(self):
+        with io.open(self.cfg, "w", encoding="utf-8") as f:
+            json.dump({"tesseract_path": CONFIGURED_TESSERACT}, f)
+        with patch.object(config_schema, "resolve_tesseract",
+                          return_value=DETECTED_TESSERACT):
+            panel = SettingsPanel()
+        self.assertEqual(panel.tesseract_display.text(), CONFIGURED_TESSERACT)
 
     def test_round_trip_restores_every_key(self):
         panel = SettingsPanel()
         panel.rb_cpu.click()
         panel.spin_threads.setValue(3)
         panel.chk_ocr.setChecked(True)
-        panel.ocr_language.setText("eng")
+        panel._select_language("eng")
 
         restored = SettingsPanel()
         self.assertEqual(restored.device_group.checkedId(), 1)
         self.assertEqual(restored.spin_threads.value(), 3)
         self.assertTrue(restored.chk_ocr.isChecked())
-        self.assertEqual(restored.ocr_language.text(), "eng")
+        self.assertEqual(restored.ocr_language.currentData(), "eng")
 
     def test_unrelated_keys_survive_a_save(self):
         panel = SettingsPanel()

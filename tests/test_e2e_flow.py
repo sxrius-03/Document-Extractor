@@ -4,7 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from multiprocessing import Queue
+from queue import Queue
 from unittest.mock import patch
 
 from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
@@ -49,6 +49,10 @@ class TestEndToEndFlow(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _drain(self, events):
+        # queue.Queue, e nao multiprocessing.Queue: a segunda entrega por uma
+        # thread alimentadora, entao o get_nowait logo apos o put as vezes ve
+        # fila vazia e o teste falha sozinho. Aqui nao ha processo filho para
+        # atravessar, so o formato dos eventos.
         q = Queue()
         for event in events:
             q.put(event)

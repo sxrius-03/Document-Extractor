@@ -1,5 +1,5 @@
 import unittest
-from multiprocessing import Queue
+from queue import Queue   # sincrona: multiprocessing.Queue entrega por thread e da flaky
 from unittest.mock import patch
 
 from engines import parser
