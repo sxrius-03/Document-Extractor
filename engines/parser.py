@@ -334,6 +334,10 @@ def build_pipeline_options(config, resolved_device):
     opts.table_batch_size = 1
     opts.ocr_batch_size = 1
     opts.do_table_structure = True
+    # MEDIDO: ligar o OCR do Docling neste corpus DESTROI o documento — o
+    # Handout 02 caiu de 154 linhas para 4, sem figura nenhuma. A passada de
+    # OCR substitui a camada de texto que o PDF ja tinha. Ficar desligado nao
+    # e preguica: e o unico estado verificado.
     opts.do_ocr = False
     opts.generate_picture_images = True
     opts.images_scale = 2.0
@@ -442,14 +446,12 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Shared utilities and sanitization
         from engines.utils import (
             sanitize_filename,
-            extract_images_with_ocr,
-            inject_ocr_into_markdown,
-            _inject_inline_fitz_ocr,
+            extract_figures,
+            inject_figures,
             clean_markdown,
             configure_ocr,
             ocr_available,
             ocr_language,
-            get_easyocr_reader
         )
 
         # As opcoes de OCR do painel so passam a valer aqui: antes disto o
@@ -470,28 +472,19 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Compute portable relative Markdown link directory
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
-        # Collect OCR and package warnings
-        if not ocr_available():
-            if config.get("ocr_enabled"):
-                # ligado no painel mas indisponivel: dizer alto, senao o
-                # usuario acha que o OCR rodou
-                warnings_list.append("OCR esta ligado, mas o Tesseract nao foi encontrado. O texto das imagens nao foi extraido.")
-            else:
-                warnings_list.append("OCR desligado na configuracao. O texto dentro das imagens nao foi extraido.")
+        # O OCR agora e o do proprio Docling, sobre a PAGINA, e so entra em
+        # pagina sem camada de texto. O antigo OCR de recorte de figura saiu:
+        # produzia ruido ("Jy", "fOr TG, 6)") e sujava o Markdown.
+        if config.get("ocr_enabled") and not ocr_available():
+            # ligado no painel mas indisponivel: dizer alto, senao o usuario
+            # acha que o OCR rodou
+            warnings_list.append("OCR esta ligado, mas o Tesseract nao foi "
+                                 "encontrado. Paginas digitalizadas sairao sem texto.")
             emit(type="log", level="warn", message=warnings_list[-1])
-        else:
+        elif ocr_available():
             emit(type="log", level="info",
-                 message=f"OCR ativo (idioma: {ocr_language()})")
-        
-        try:
-            easyocr_reader = get_easyocr_reader(use_gpu=(resolved_device == "cuda"))
-            if easyocr_reader is None:
-                warnings_list.append("EasyOCR is not installed or could not be initialized. Inline OCR text generation was bypassed.")
-                emit(type="log", level="warn", message=warnings_list[-1])
-        except Exception as e:
-            warnings_list.append(f"EasyOCR initialization warning: {e}")
-            emit(type="log", level="warn", message=warnings_list[-1])
-            
+                 message=f"OCR de pagina ativo (idioma: {ocr_language()})")
+
         pipeline_opts = build_pipeline_options(config, resolved_device)
         if pipeline_opts.do_formula_enrichment:
             emit(type="log", level="info",
@@ -528,18 +521,17 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     doc_chunk = chunk_res.document
                     
                     # Extract crops & OCR for this chunk
-                    fig_count, ocr_results = extract_images_with_ocr(
+                    fig_count, figures = extract_figures(
                         doc=doc_chunk,
                         img_subdir=img_subdir,
                         safe_name=safe_name,
                         start_index=running_figure_index,
-                        use_gpu=(resolved_device == "cuda"),
                         rel_img_dir=rel_img_dir
                     )
                     running_figure_index += fig_count
                     
                     chunk_md = doc_chunk.export_to_markdown()
-                    chunk_md = inject_ocr_into_markdown(chunk_md, ocr_results)
+                    chunk_md = inject_figures(chunk_md, figures)
                     markdown_chunks.append(chunk_md)
                     
                     gc.collect()
@@ -553,20 +545,17 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                 doc = result.document
                 
                 # Extract crops & OCR
-                fig_count, ocr_results = extract_images_with_ocr(
+                fig_count, figures = extract_figures(
                     doc=doc,
                     img_subdir=img_subdir,
                     safe_name=safe_name,
                     start_index=1,
-                    use_gpu=(resolved_device == "cuda"),
                     rel_img_dir=rel_img_dir
                 )
                 
                 extracted_markdown = doc.export_to_markdown()
-                extracted_markdown = inject_ocr_into_markdown(extracted_markdown, ocr_results)
-                
-            # Post-processing: PyMuPDF fallback for inline glyphs and standard cleaning
-            extracted_markdown, _ = _inject_inline_fitz_ocr(extracted_markdown, file_path, use_gpu=(resolved_device == "cuda"))
+                extracted_markdown = inject_figures(extracted_markdown, figures)
+
             extracted_markdown = clean_markdown(extracted_markdown)
         else:
             from docling_core.types.doc.document import ImageRefMode

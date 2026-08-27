@@ -11,13 +11,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from engines.utils import (
     sanitize_filename,
     clean_markdown,
-    _apply_sub,
-    _apply_sup,
-    get_easyocr_reader,
-    _ocr_image,
-    _ocr_inline_easyocr,
-    extract_images_with_ocr,
-    inject_ocr_into_markdown
+    extract_figures,
+    inject_figures,
 )
 
 # ──────────────────────────────────────────────
@@ -40,124 +35,75 @@ class MockPicture:
         self.prov = [MockProv(page_no)]
 
 
-class TestExtractionUtils(unittest.TestCase):
+class TestFigureExtraction(unittest.TestCase):
+    """Corte e gravacao das figuras. Sem OCR: o texto lido dos recortes era
+    ruido ("Jy", "fOr TG, 6)") e sujava todo Markdown de material tecnico."""
 
-    @patch("engines.utils._ocr_image")
-    def test_crop_size_thresholds(self, mock_ocr_image):
-        """Verify crop size threshold filtering works correctly for save and OCR actions."""
-        mock_ocr_image.return_value = "MOCK_OCR"
-
+    def test_only_big_pictures_become_files(self):
         mock_doc = MagicMock()
-        mock_doc.pictures = [
-            MockPicture((100, 100), 1),  # Big: should save file and perform OCR
-            MockPicture((50, 50), 2),    # Medium: should NOT save file but perform OCR
-            MockPicture((5, 5), 3)       # Tiny: should NOT save file and NOT perform OCR
-        ]
+        mock_doc.pictures = [MockPicture((100, 100), 1),
+                             MockPicture((50, 50), 2),
+                             MockPicture((5, 5), 3)]
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            fig_count, results = extract_images_with_ocr(
-                mock_doc, temp_dir, "test_doc", start_index=1, use_gpu=False
-            )
+            fig_count, results = extract_figures(
+                mock_doc, temp_dir, "test_doc", start_index=1)
 
-            # Assertions
-            self.assertEqual(fig_count, 1)  # Only the big figure is saved
-            self.assertEqual(len(results), 3)
+        self.assertEqual(fig_count, 1)
+        self.assertEqual(len(results), 3)
+        self.assertEqual([is_fig for _rel, _page, is_fig in results],
+                         [True, False, False])
 
-            # First picture: 100x100
-            img_rel_1, page_1, ocr_1, is_fig_1 = results[0]
-            self.assertEqual(page_1, 1)
-            self.assertTrue(is_fig_1)
-            self.assertEqual(ocr_1, "MOCK_OCR")
-            self.assertIsNotNone(img_rel_1)
-            # Verify file exists
-            saved_file_1 = os.path.join(temp_dir, os.path.basename(img_rel_1))
-            self.assertTrue(os.path.exists(saved_file_1))
-
-            # Second picture: 50x50
-            img_rel_2, page_2, ocr_2, is_fig_2 = results[1]
-            self.assertEqual(page_2, 2)
-            self.assertFalse(is_fig_2)
-            self.assertEqual(ocr_2, "MOCK_OCR")
-            self.assertIsNone(img_rel_2)
-
-            # Third picture: 5x5
-            img_rel_3, page_3, ocr_3, is_fig_3 = results[2]
-            self.assertEqual(page_3, 3)
-            self.assertFalse(is_fig_3)
-            self.assertEqual(ocr_3, "")  # Bypassed because height/width < 8px
-            self.assertIsNone(img_rel_3)
-
-    @patch("engines.utils.get_easyocr_reader")
-    def test_baseline_classification_logic(self, mock_get_reader):
-        """Verify EasyOCR bounding boxes categorize subscripts, superscripts, and baseline text."""
-        mock_reader = MagicMock()
-        mock_get_reader.return_value = mock_reader
-
-        # Simulated EasyOCR results for upscaled image of height 100 (img_h = 100)
-        # Format: [(bbox, text, confidence)]
-        # Bbox: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-        # Thresholds: sub_thresh = 45, sup_thresh = 55, small_limit = 55
-        mock_reader.readtext.return_value = [
-            ([[10, 50], [30, 50], [30, 65], [10, 65]], "2", 0.95),  # is_small=True, y_top=50 > sub_thresh(45) -> Subscript
-            ([[40, 10], [60, 10], [60, 25], [40, 25]], "3", 0.92),  # is_small=True, y_bot=25 < sup_thresh(55) -> Superscript
-            ([[70, 30], [90, 30], [90, 70], [70, 70]], "X", 0.99)   # is_small=False (height=40 < 55, wait, height < 55 is small, but y_top=30 <= 45 and y_bot=70 >= 55 -> Normal)
-        ]
-
-        img = PILImage.new("RGB", (10, 13))  # Upscaled 8x will be 80x104
-        result = _ocr_inline_easyocr(img, use_gpu=False)
-
-        # 2 -> ₂
-        # 3 -> ³
-        # X -> X
-        # Sorted by x coord: x=10 (₂), x=40 (³), x=70 (X) -> ₂³X
-        self.assertEqual(result, "₂³X")
-
-    @patch("engines.utils.ocr_available", lambda: False)
-    @patch("engines.utils.get_easyocr_reader", return_value=None)
-    def test_missing_dependency_fallback(self, mock_get_reader):
-        """Verify system degrades gracefully if Tesseract or EasyOCR are missing, saving images anyway."""
+    def test_saved_figure_lands_on_disk_with_its_page(self):
         mock_doc = MagicMock()
-        mock_doc.pictures = [
-            MockPicture((100, 100), 1)
-        ]
+        mock_doc.pictures = [MockPicture((100, 100), 7)]
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            fig_count, results = extract_images_with_ocr(
-                mock_doc, temp_dir, "test_fallback", start_index=1, use_gpu=False
-            )
-
-            self.assertEqual(fig_count, 1)
-            self.assertEqual(len(results), 1)
-
-            img_rel, page, ocr_text, is_fig = results[0]
+            _count, results = extract_figures(mock_doc, temp_dir, "doc")
+            img_rel, page, is_fig = results[0]
             self.assertTrue(is_fig)
-            self.assertEqual(ocr_text, "")  # OCR text is bypassed safely
-            self.assertIsNotNone(img_rel)
+            self.assertEqual(page, 7)
+            self.assertTrue(os.path.exists(
+                os.path.join(temp_dir, os.path.basename(img_rel))))
 
-            saved_file = os.path.join(temp_dir, os.path.basename(img_rel))
-            self.assertTrue(os.path.exists(saved_file))
+    def test_picture_without_image_keeps_its_place(self):
+        """O placeholder tem de continuar alinhado com os <!-- image --> do
+        Markdown: perder um desalinha todos os seguintes."""
+        empty = MockPicture((100, 100), 1)
+        empty.image = None
+        mock_doc = MagicMock()
+        mock_doc.pictures = [empty, MockPicture((100, 100), 2)]
 
-    def test_inject_ocr_into_markdown(self):
-        """Verify image references and blockquotes are correctly formatted or omitted."""
-        md_text = "This is a paragraph.\n<!-- image -->\nThis is normal inline formula: <!-- image -->\nAnd a figure without text: <!-- image -->"
-        ocr_results = [
-            ("_imagens/doc/p1_fig1.png", 1, "Detected Figure Text", True),
-            (None, 1, "H₂O", False),
-            ("_imagens/doc/p1_fig2.png", 1, "", True),  # No text returned from OCR
-        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            _count, results = extract_figures(mock_doc, temp_dir, "doc")
+        self.assertEqual(len(results), 2)
+        self.assertIsNone(results[0][0])
 
-        output = inject_ocr_into_markdown(md_text, ocr_results)
 
-        # Figure with OCR -> image reference + blockquote
-        self.assertIn("![Figura pág.1](_imagens/doc/p1_fig1.png)", output)
-        self.assertIn("> **Texto na imagem:**\n> Detected Figure Text", output)
+class TestFigureInjection(unittest.TestCase):
+    def test_figure_becomes_an_image_link(self):
+        md = "Paragrafo." + chr(10) + "<!-- image -->"
+        out = inject_figures(md, [("imagens/doc/p1_fig1.png", 1, True)])
+        self.assertIn("![Figura pag.1](imagens/doc/p1_fig1.png)", out)
 
-        # Inline formula -> inline inside backticks
-        self.assertIn("`H₂O`", output)
+    def test_no_ocr_blockquote_is_ever_written(self):
+        md = "<!-- image -->"
+        out = inject_figures(md, [("imagens/doc/p1_fig1.png", 1, True)])
+        self.assertNotIn("Texto na imagem", out)
 
-        # Figure without OCR -> image reference, NO blockquote
-        self.assertIn("![Figura pág.1](_imagens/doc/p1_fig2.png)", output)
-        self.assertNotIn("Texto na imagem", output.split("![Figura pág.1](_imagens/doc/p1_fig2.png)")[1])
+    def test_inline_picture_leaves_nothing_behind(self):
+        """Formula inline virava OCR entre crases; agora o Docling decodifica
+        formula de verdade e o recorte minusculo so estorvava."""
+        md = "antes <!-- image --> depois"
+        out = inject_figures(md, [(None, 1, False)])
+        self.assertNotIn("<!-- image -->", out)
+        self.assertNotIn("`", out)
+
+    def test_extra_placeholders_survive_a_short_result_list(self):
+        md = "<!-- image --><!-- image -->"
+        out = inject_figures(md, [("a.png", 1, True)])
+        self.assertIn("<!-- image -->", out)
+
 
     def test_clean_markdown(self):
         """Verify clean_markdown strips out floating page numbers and too many blank lines."""
@@ -196,6 +142,26 @@ class TestDiacriticRepair(unittest.TestCase):
     def test_circumflex_composes(self):
         from engines.utils import repair_diacritics
         self.assertEqual(repair_diacritics("ex\u02c6 encia"), "ex\u00eancia")
+
+    def test_lone_uppercase_consonant_rejoins_its_word(self):
+        """No PDF o acento de CALCULO fica solto no fim da linha; o Docling o
+        reordena por posicao e produz "C ´ ALCULO". Consoante maiuscula
+        sozinha nao e palavra em portugues, entao ali o acento junta os dois.
+        """
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("GROSSO C ´ ALCULO I"),
+                         "GROSSO CÁLCULO I")
+
+    def test_lone_uppercase_vowel_stays_a_word(self):
+        """"A", "E" e "O" sao palavras: juntar produziria "AÁRVORE"."""
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("A ´ ARVORE SECA"),
+                         "A ÁRVORE SECA")
+
+    def test_lowercase_word_before_the_accent_is_never_joined(self):
+        from engines.utils import repair_diacritics
+        self.assertEqual(repair_diacritics("um ´ unico caso"),
+                         "um único caso")
 
     def test_untouched_when_there_is_nothing_to_repair(self):
         from engines.utils import repair_diacritics

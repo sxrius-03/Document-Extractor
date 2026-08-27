@@ -164,14 +164,12 @@ class TestParserIntegration(unittest.TestCase):
     @patch("engines.parser.load_config")
     @patch("engines.parser.get_hardware_status")
     @patch("pypdfium2.PdfDocument")
-    @patch("engines.utils._ocr_image")
-    def test_chunked_conversions_sequential_indices(self, mock_ocr_image, mock_pdf_doc, mock_hw_status, mock_load_config):
+    def test_chunked_conversions_sequential_indices(self, mock_pdf_doc, mock_hw_status, mock_load_config):
         """Verify sequential figure indices are tracked and incremented correctly in chunked loop."""
         mock_hw_status.return_value = {
             "cuda_available": False, "gpu_name": None, "vram_total_gb": None,
             "vram_free_gb": None, "cuda_error": None, "docling_available": True, "torch_available": False
         }
-        mock_ocr_image.return_value = "MOCK_TEXT"
         
         # 25 pages -> trigger chunked parser (chunk 1: pages 1-20, chunk 2: pages 21-25)
         mock_pdf = MagicMock()
@@ -202,8 +200,7 @@ class TestParserIntegration(unittest.TestCase):
     @patch("engines.parser.get_hardware_status")
     @patch("pypdfium2.PdfDocument")
     @patch("engines.utils.ocr_available", lambda: False)
-    @patch("engines.utils.get_easyocr_reader", return_value=None)
-    def test_warnings_propagation_when_libraries_fail(self, mock_get_reader, mock_pdf_doc, mock_hw_status, mock_load_config):
+    def test_warnings_propagation_when_libraries_fail(self, mock_pdf_doc, mock_hw_status, mock_load_config):
         """Verify dynamic fallback structures and warnings are returned correctly when simulated libraries fail."""
         mock_hw_status.return_value = {
             "cuda_available": False, "gpu_name": None, "vram_total_gb": None,
@@ -228,11 +225,12 @@ class TestParserIntegration(unittest.TestCase):
             result = parse_document(test_pdf)
             self.assertTrue(result["success"])
             
-            # Assertions on warning collection
+            # OCR desligado nao e mais aviso: o recorte de figura nao passa
+            # por OCR nenhum, e pagina com texto nao precisa de OCR. Aviso so
+            # quando esta LIGADO e indisponivel (teste seguinte).
             self.assertIn("warnings", result)
-            self.assertTrue(any("OCR desligado" in w for w in result["warnings"]),
-                            result["warnings"])
-            self.assertTrue(any("EasyOCR is not installed" in w for w in result["warnings"]))
+            self.assertFalse(any("OCR" in w for w in result["warnings"]),
+                             result["warnings"])
 
     @patch("engines.parser.load_config")
     @patch("engines.parser.get_hardware_status")
