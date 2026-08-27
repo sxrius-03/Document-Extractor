@@ -1,8 +1,14 @@
+import os
 import unittest
 
-from PyQt6.QtCore import QUrl
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from queue_table import supported_paths
+from PyQt6.QtCore import QUrl
+from PyQt6.QtWidgets import QApplication
+
+from queue_table import QueueTable, supported_paths
+
+_app = QApplication.instance() or QApplication([])
 
 
 class TestSupportedPaths(unittest.TestCase):
@@ -27,6 +33,45 @@ class TestSupportedPaths(unittest.TestCase):
     def test_ignores_non_local_urls(self):
         urls = [QUrl("https://example.com/a.pdf")]
         self.assertEqual(supported_paths(urls), [])
+
+
+class TestQueueTable(unittest.TestCase):
+    def setUp(self):
+        self.table = QueueTable()
+
+    def test_add_files_creates_one_row_each(self):
+        self.table.add_files(["C:/docs/a.pdf", "C:/docs/b.docx"])
+        self.assertEqual(self.table.rowCount(), 2)
+
+    def test_new_rows_start_queued(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertEqual(self.table.item(0, 1).text(), "Queued")
+
+    def test_first_column_shows_basename_not_full_path(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertEqual(self.table.item(0, 0).text(), "a.pdf")
+
+    def test_file_paths_returns_full_paths(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertEqual(self.table.file_paths(), ["C:/docs/a.pdf"])
+
+    def test_duplicates_are_ignored(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertEqual(self.table.rowCount(), 1)
+
+    def test_add_files_returns_only_what_entered(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.assertEqual(self.table.add_files(["C:/docs/a.pdf", "C:/docs/b.pdf"]),
+                         ["C:/docs/b.pdf"])
+
+    def test_set_status_updates_the_row(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.table.set_status(0, "Done")
+        self.assertEqual(self.table.item(0, 1).text(), "Done")
+
+    def test_accepts_drops(self):
+        self.assertTrue(self.table.acceptDrops())
 
 
 if __name__ == "__main__":
