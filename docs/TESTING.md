@@ -3,11 +3,20 @@
 
 ## Overview
 
-The test suite uses Python's built-in `unittest` framework with `unittest.mock` for patching heavy dependencies (Docling, PyTorch, CUDA). All 14 tests run without GPU hardware or Docling installed.
+The test suite uses Python's built-in `unittest` framework with `unittest.mock` for patching heavy dependencies (Docling, PyTorch, CUDA). Every test runs **headless** and without GPU hardware or Docling installed: no test ever loads a real model.
+
+The GUI tests need Qt to run without a display. `tests/__init__.py` sets
+`QT_QPA_PLATFORM=offscreen` for the whole package, so a new test file inherits
+it instead of having to remember the local `setdefault`.
 
 ---
 
 ## Running Tests
+
+```powershell
+# Preferred entry point: sets the offscreen platform and returns the exit code
+powershell -File .un_tests.ps1
+```
 
 ```bash
 # Run all tests
@@ -22,9 +31,10 @@ python -m unittest tests.test_extraction_utils
 python -m unittest discover -s tests -v
 ```
 
-Expected output:
+Expected output (119 tests at the time of writing; the number grows with the
+suite, the `OK` does not):
 ```
-Ran 14 tests in ~9s
+Ran 119 tests in ~14s
 OK
 ```
 
@@ -56,6 +66,47 @@ Tests the extraction pipeline including the simulation mode path and error handl
 ### `tests/test_extraction_utils.py` — Utility Function Tests
 
 Tests OCR helpers, image utilities, and Markdown cleaning functions in `engines/utils.py`.
+
+### `tests/test_parser_events.py` — Worker Event Protocol
+
+`parse_document(file_path, on_event=None)` streams tagged events. Covers the
+old contract still holding when `on_event` is omitted, and the worker always
+terminating the queue with a single `{"type": "result"}`, crash included.
+
+### `tests/test_settings_panel.py` — Settings Panel
+
+Startup must not rewrite `config.json` (signals are connected only after the
+widgets hydrate), the 7-key schema round-trips, and `_is_writable_dir` rejects
+a protected directory instantly.
+
+### `tests/test_queue_table.py` — Drop Queue
+
+Format filter, row/status handling, status colors, and the empty state.
+
+### `tests/test_log_console.py` — Log Console
+
+Level colors, read-only, scroll lock, and HTML in a message being escaped
+rather than rendered.
+
+### `tests/test_pipeline.py` — Extraction Runner
+
+Queue draining, `queue.Empty` treated as "nothing new", and `result` ending
+the run. No real process is spawned.
+
+### `tests/test_main_window.py` — Window Wiring
+
+Panels, event routing, queue processing, and cancellation.
+
+### `tests/test_theme.py` — Design Tokens
+
+Every color token is hex (Qt's QSS parser has no `oklch()`), the stylesheet
+covers every widget, and **WCAG contrast ratios are computed from the tokens**:
+body text below 4.5:1 fails the suite.
+
+### `tests/test_markdown_output.py` and `tests/test_e2e_flow.py`
+
+The `.md` actually reaching disk, and the full drop-to-result flow with a fake
+worker.
 
 ---
 
@@ -108,18 +159,33 @@ def test_something(self, mock_torch, mock_probe):
 
 ---
 
-## Test Coverage
+## A green suite is the floor, not the proof
 
-The current suite covers:
+A test that has never been seen failing is not evidence. Before claiming a
+guard works, **break the code on purpose and watch the test go red**, then
+restore it. Guards that were proven this way:
 
-- ✅ Config round-trip (load + save)
-- ✅ Config missing file fallback
-- ✅ GPU → CPU fallback when CUDA unavailable
-- ✅ CPU forced mode
-- ✅ Simulation mode when Docling not installed
+| Break | Test that catches it |
+|---|---|
+| `_connect_signals()` moved above `_apply_config()` | `test_startup_does_not_rewrite_the_file` |
+| `os.access` back in place of the write probe | `test_protected_dir_is_rejected_fast` |
+| `_start_next()` removed from `_on_finished` | queue advance tests |
+| Cancel no longer restoring the buttons | `test_cancel_restores_the_buttons` |
+| Empty-state message changed to "Nada aqui" | the two empty-state message tests |
+
+## Coverage
+
+- ✅ Config round-trip, missing file fallback, and the 7-key schema
+- ✅ GPU → CPU fallback, forced CPU, simulation mode without Docling
 - ✅ Utility functions (OCR, image extraction, Markdown cleaning)
+- ✅ Tagged worker event protocol, crash included
+- ✅ Headless GUI: settings panel, drop queue, log console, window wiring
+- ✅ Cancellation and queue advance
+- ✅ Design tokens with measured contrast
+- ✅ Markdown written to disk and the end-to-end flow
 
-Planned in Phase 7:
-- GUI headless testing via `pytest-qt`
-- Worker thread signal/slot testing
-- Drag-and-drop queue state tests
+Not covered:
+
+- The real Docling path with a live model. Verified by hand against a real
+  8-page PDF (21s on CUDA, 5 figures cropped); never in the suite.
+- Chunked parsing of a PDF over 20 pages.
