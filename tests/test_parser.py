@@ -201,7 +201,7 @@ class TestParserIntegration(unittest.TestCase):
     @patch("engines.parser.load_config")
     @patch("engines.parser.get_hardware_status")
     @patch("pypdfium2.PdfDocument")
-    @patch("engines.utils._pytesseract_ok", False)
+    @patch("engines.utils.ocr_available", lambda: False)
     @patch("engines.utils.get_easyocr_reader", return_value=None)
     def test_warnings_propagation_when_libraries_fail(self, mock_get_reader, mock_pdf_doc, mock_hw_status, mock_load_config):
         """Verify dynamic fallback structures and warnings are returned correctly when simulated libraries fail."""
@@ -230,8 +230,39 @@ class TestParserIntegration(unittest.TestCase):
             
             # Assertions on warning collection
             self.assertIn("warnings", result)
-            self.assertTrue(any("Tesseract OCR is not installed" in w for w in result["warnings"]))
+            self.assertTrue(any("OCR desligado" in w for w in result["warnings"]),
+                            result["warnings"])
             self.assertTrue(any("EasyOCR is not installed" in w for w in result["warnings"]))
+
+    @patch("engines.parser.load_config")
+    @patch("engines.parser.get_hardware_status")
+    @patch("pypdfium2.PdfDocument")
+    @patch("engines.utils.ocr_available", lambda: False)
+    def test_ocr_enabled_but_unavailable_says_so_loudly(
+            self, mock_pdf_doc, mock_hw_status, mock_load_config):
+        """Ligado no painel e indisponivel de fato e o caso perigoso: sem aviso
+        explicito o usuario acha que o OCR rodou."""
+        mock_hw_status.return_value = {
+            "cuda_available": False, "gpu_name": None, "vram_total_gb": None,
+            "vram_free_gb": None, "cuda_error": None,
+            "docling_available": True, "torch_available": False
+        }
+        mock_pdf = MagicMock()
+        mock_pdf.__len__.return_value = 2
+        mock_pdf_doc.return_value = mock_pdf
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            mock_load_config.return_value = {
+                "device": "cpu", "md_path": temp_dir, "ocr_enabled": True,
+            }
+            test_pdf = os.path.join(temp_dir, "ocr_on_doc.pdf")
+            with open(test_pdf, "wb") as f:
+                f.write(b"%PDF-1.4 mock content")
+
+            result = parse_document(test_pdf)
+            self.assertTrue(
+                any("OCR esta ligado" in w for w in result["warnings"]),
+                result["warnings"])
 
 
 if __name__ == "__main__":

@@ -297,9 +297,15 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             inject_ocr_into_markdown,
             _inject_inline_fitz_ocr,
             clean_markdown,
-            _pytesseract_ok,
+            configure_ocr,
+            ocr_available,
+            ocr_language,
             get_easyocr_reader
         )
+
+        # As opcoes de OCR do painel so passam a valer aqui: antes disto o
+        # caminho e o idioma eram constantes de modulo e o config era ignorado.
+        configure_ocr(config)
         
         # Path configuration resolution. As imagens nao tem seletor proprio:
         # nascem sempre numa subpasta do destino do Markdown.
@@ -320,9 +326,17 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
         # Collect OCR and package warnings
-        if not _pytesseract_ok:
-            warnings_list.append("Tesseract OCR is not installed or not found at the configured path. Image OCR text generation was bypassed.")
+        if not ocr_available():
+            if config.get("ocr_enabled"):
+                # ligado no painel mas indisponivel: dizer alto, senao o
+                # usuario acha que o OCR rodou
+                warnings_list.append("OCR esta ligado, mas o Tesseract nao foi encontrado. O texto das imagens nao foi extraido.")
+            else:
+                warnings_list.append("OCR desligado na configuracao. O texto dentro das imagens nao foi extraido.")
             emit(type="log", level="warn", message=warnings_list[-1])
+        else:
+            emit(type="log", level="info",
+                 message=f"OCR ativo (idioma: {ocr_language()})")
         
         try:
             easyocr_reader = get_easyocr_reader(use_gpu=(resolved_device == "cuda"))

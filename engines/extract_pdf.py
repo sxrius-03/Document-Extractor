@@ -31,20 +31,19 @@ DOCS_DIR = os.path.join(BASE_DIR, "pdfs")
 OUT_DIR  = os.path.join(BASE_DIR, "md_out")
 IMG_DIR  = os.path.join(OUT_DIR, "_imagens")
 
-# Fase 3: Tesseract PT via pytesseract
-TESSERACT_CMD      = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-TESSDATA_PREFIX    = os.path.join(os.path.expanduser("~"), ".tessdata")
-OCR_BROKEN_THRESH  = 0.05   # ratio mínimo de chars quebrados para acionar OCR
-OCR_LANG           = "por"
+# Tesseract via pytesseract. O caminho e o idioma NAO moram aqui: vinham
+# duplicados deste modulo e de engines/utils.py como literais, o que fazia as
+# opcoes de OCR do painel serem gravadas e ignoradas. Agora o estado e unico,
+# em engines.utils, alimentado por configure_ocr(cfg).
+from engines.utils import (  # noqa: E402
+    TESSDATA_PREFIX, configure_ocr, ocr_available, ocr_language, tesseract_cmd,
+)
 
-# Configurar pytesseract se disponível
-_pytesseract_ok = False
+OCR_BROKEN_THRESH  = 0.05   # ratio mínimo de chars quebrados para acionar OCR
+
 try:
     import pytesseract
     from PIL import Image as PILImage
-    pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
-    os.environ.setdefault("TESSDATA_PREFIX", TESSDATA_PREFIX)
-    _pytesseract_ok = os.path.isfile(TESSERACT_CMD)
 except ImportError:
     pass
 
@@ -273,24 +272,24 @@ def _ocr_inline_easyocr(pil_img) -> str:
 
 
 def _ocr_inline_tesseract(pil_img) -> str:
-    if not _pytesseract_ok:
+    if not ocr_available():
         return ""
     try:
         w, h = pil_img.size
         short = min(w, h)
         scale = max(1, _OCR_UPSCALE_TARGET // short + 1) if short > 0 else 1
         big = pil_img.resize((w * scale, h * scale), PILImage.LANCZOS)
-        text = pytesseract.image_to_string(big, lang=OCR_LANG, config="--psm 7").strip()
+        text = pytesseract.image_to_string(big, lang=ocr_language(), config="--psm 7").strip()
         return text if len(text) >= _MIN_OCR_CHARS else ""
     except Exception:
         return ""
 
 
 def _ocr_block_tesseract(pil_img) -> str:
-    if not _pytesseract_ok:
+    if not ocr_available():
         return ""
     try:
-        text = pytesseract.image_to_string(pil_img, lang=OCR_LANG, config="--psm 6").strip()
+        text = pytesseract.image_to_string(pil_img, lang=ocr_language(), config="--psm 6").strip()
         return text if len(text) >= _MIN_OCR_CHARS else ""
     except Exception:
         return ""
@@ -382,7 +381,7 @@ def _inject_inline_fitz_ocr(md_text: str, pdf_path: str) -> tuple:
     faz OCR e injeta o texto no markdown usando o contexto de palavras adjacentes.
     Retorna (md_text_modificado, contagem_injetada).
     """
-    if not _pytesseract_ok:
+    if not ocr_available():
         return md_text, 0
 
     import fitz
@@ -491,7 +490,7 @@ def _broken_char_ratio(text: str) -> float:
 
 def needs_ocr(md_text: str) -> bool:
     """Retorna True se o texto extraído parece ter encoding quebrado."""
-    if not _pytesseract_ok:
+    if not ocr_available():
         return False
     return _broken_char_ratio(md_text) >= OCR_BROKEN_THRESH
 
@@ -507,7 +506,7 @@ def ocr_pdf_pytesseract(pdf_path: str, num_pages: int) -> str:
         page = doc[page_num]
         pix = page.get_pixmap(matrix=mat)
         pil_img = PILImage.frombytes("RGB", [pix.width, pix.height], pix.samples)
-        text = pytesseract.image_to_string(pil_img, lang=OCR_LANG, config="--psm 1")
+        text = pytesseract.image_to_string(pil_img, lang=ocr_language(), config="--psm 1")
         pages_text.append(f"<!-- Página {page_num + 1} -->\n{text.strip()}")
 
     doc.close()
@@ -592,8 +591,8 @@ def main():
     print("  Base de Conhecimento — TPA P1")
     print("=" * 60)
 
-    if _pytesseract_ok:
-        print(f"  🔡 OCR Tesseract PT: ativo ({TESSDATA_PREFIX})")
+    if ocr_available():
+        print(f"  🔡 OCR Tesseract: ativo ({ocr_language()} via {tesseract_cmd()})")
     else:
         print("  ⚠ OCR Tesseract: inativo (pytesseract não instalado ou tesseract não encontrado)")
 

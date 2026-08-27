@@ -112,7 +112,7 @@ class TestExtractionUtils(unittest.TestCase):
         # Sorted by x coord: x=10 (₂), x=40 (³), x=70 (X) -> ₂³X
         self.assertEqual(result, "₂³X")
 
-    @patch("engines.utils._pytesseract_ok", False)
+    @patch("engines.utils.ocr_available", lambda: False)
     @patch("engines.utils.get_easyocr_reader", return_value=None)
     def test_missing_dependency_fallback(self, mock_get_reader):
         """Verify system degrades gracefully if Tesseract or EasyOCR are missing, saving images anyway."""

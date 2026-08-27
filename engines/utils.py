@@ -16,20 +16,60 @@ _MIN_PX_OCR = 8            # Minimum width/height in pixels to attempt OCR
 _MIN_OCR_CHARS = 2         # Minimum characters required to accept an OCR result
 _OCR_UPSCALE_TARGET = 80   # Upscale small inline images to this width/height before OCR
 
-TESSERACT_CMD = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 TESSDATA_PREFIX = os.path.join(os.path.expanduser("~"), ".tessdata")
 OCR_BROKEN_THRESH = 0.05   # Broken character ratio threshold to trigger full-page fallback OCR
-OCR_LANG = "por"           # Default OCR language for pytesseract
 
-# Configure pytesseract
-_pytesseract_ok = False
+# ──────────────────────────────────────────────
+# OCR: estado vindo da configuracao, nao de constante
+# ──────────────────────────────────────────────
+# O caminho do Tesseract e o idioma eram literais neste modulo, entao as
+# opcoes de OCR do painel eram gravadas no config.json e lidas por ninguem.
+# Agora quem manda e configure_ocr(cfg); os palpites de autodeteccao vivem em
+# config_schema.
+_PYTESSERACT_IMPORTED = False
 try:
     import pytesseract
-    pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
-    os.environ.setdefault("TESSDATA_PREFIX", TESSDATA_PREFIX)
-    _pytesseract_ok = os.path.isfile(TESSERACT_CMD)
+    _PYTESSERACT_IMPORTED = True
 except ImportError:
     pass
+
+_OCR_CMD = None
+_OCR_LANG = "por"
+_OCR_ENABLED = False
+
+
+def configure_ocr(cfg):
+    """Aplica a configuracao de OCR. Devolve se o OCR esta utilizavel.
+
+    Falha fechada: OCR desligado, pytesseract ausente ou Tesseract nao
+    encontrado resultam em False, e quem chamou avisa o usuario — silencio
+    aqui e o que faz alguem achar que o OCR rodou.
+    """
+    global _OCR_CMD, _OCR_LANG, _OCR_ENABLED
+    import config_schema
+
+    cfg = cfg or {}
+    _OCR_LANG = config_schema.resolve_ocr_languages(cfg)
+    _OCR_CMD = config_schema.resolve_tesseract(cfg)
+    _OCR_ENABLED = (bool(cfg.get("ocr_enabled")) and bool(_OCR_CMD)
+                    and _PYTESSERACT_IMPORTED)
+
+    if _PYTESSERACT_IMPORTED and _OCR_CMD:
+        pytesseract.pytesseract.tesseract_cmd = _OCR_CMD
+        os.environ.setdefault("TESSDATA_PREFIX", TESSDATA_PREFIX)
+    return _OCR_ENABLED
+
+
+def tesseract_cmd():
+    return _OCR_CMD
+
+
+def ocr_language():
+    return _OCR_LANG
+
+
+def ocr_available():
+    return _OCR_ENABLED
 
 # ──────────────────────────────────────────────
 # UNICODE TRANSLATION MAPS FOR SUB/SUPERSCRIPT
@@ -202,7 +242,7 @@ def _ocr_inline_easyocr(pil_img, use_gpu: bool = True) -> str:
 
 def _ocr_inline_tesseract(pil_img) -> str:
     """Fallback inline Tesseract character parser using PSM 7."""
-    if not _pytesseract_ok:
+    if not ocr_available():
         return ""
     try:
         w, h = pil_img.size
@@ -210,7 +250,7 @@ def _ocr_inline_tesseract(pil_img) -> str:
         scale = max(1, _OCR_UPSCALE_TARGET // short + 1) if short > 0 else 1
         big = pil_img.resize((w * scale, h * scale), PILImage.LANCZOS)
         import pytesseract
-        text = pytesseract.image_to_string(big, lang=OCR_LANG, config="--psm 7").strip()
+        text = pytesseract.image_to_string(big, lang=ocr_language(), config="--psm 7").strip()
         return text if len(text) >= _MIN_OCR_CHARS else ""
     except Exception as e:
         logger.warning(f"PyTesseract inline processing failed: {e}")
@@ -219,11 +259,11 @@ def _ocr_inline_tesseract(pil_img) -> str:
 
 def _ocr_block_tesseract(pil_img) -> str:
     """Fallback block Tesseract parser using PSM 6."""
-    if not _pytesseract_ok:
+    if not ocr_available():
         return ""
     try:
         import pytesseract
-        text = pytesseract.image_to_string(pil_img, lang=OCR_LANG, config="--psm 6").strip()
+        text = pytesseract.image_to_string(pil_img, lang=ocr_language(), config="--psm 6").strip()
         return text if len(text) >= _MIN_OCR_CHARS else ""
     except Exception as e:
         logger.warning(f"PyTesseract block processing failed: {e}")
@@ -315,7 +355,7 @@ def _inject_inline_fitz_ocr(md_text: str, pdf_path: str, use_gpu: bool = True) -
     Uses PyMuPDF to extract inline math/chemistry glyphs that Docling missed,
     performs inline OCR, and inserts the result relative to surrounding anchor words.
     """
-    if not _pytesseract_ok:
+    if not ocr_available():
         return md_text, 0
 
     try:
