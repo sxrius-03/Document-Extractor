@@ -495,7 +495,7 @@ que exercita o Docling de verdade; sem ele a API nunca foi provada.
 O Eduardo perguntou "o que seria o threads?". Se a resposta so existe no chat,
 a proxima pessoa (ou ele daqui a tres meses) pergunta de novo.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 ```python
 def test_threads_control_explains_itself(self):
@@ -517,21 +517,22 @@ def test_tesseract_path_autofills_when_empty(self):
     self.assertTrue(panel.tesseract_display.text())
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
-- `spin_threads` ganha tooltip explicando que sao as threads de CPU do pipeline
-  Docling, com o numero de nucleos fisicos da maquina como recomendacao.
+- ~~tooltip em `spin_threads`~~ — dispensado pelo Eduardo ("desconsidere o
+  tooltip"). O default ja nasce nos nucleos fisicos, e a explicacao esta em
+  `docs/BATCH-API.md`.
 - `ocr_language` vira `QComboBox` com "Automatico" na frente e os idiomas
   instalados em seguida (`installed_languages()`), em vez de campo livre onde
   digitar `pt` (que nao existe; o certo e `por`) falha silenciosamente.
 - `tesseract_display` nasce preenchido com `resolve_tesseract()` quando o
   config esta vazio, e o valor e persistido — "deixe salvo por padrao".
 
-- [ ] **Step 4: Rodar e ver passar; screenshot da janela**
+- [x] **Step 4: Rodar e ver passar; screenshot da janela**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ---
 
