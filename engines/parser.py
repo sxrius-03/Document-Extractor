@@ -392,8 +392,13 @@ def parse_document(file_path, on_event=None, config_override=None,
 
     # Samsung Notes sai antes da sondagem de hardware: nota so com texto
     # digitado nao toca no Docling nem na GPU.
-    from engines.samsung_notes import SAMSUNG_EXTENSIONS
-    if os.path.splitext(file_path)[1].lower() in SAMSUNG_EXTENSIONS:
+    from config_schema import KIND_BY_EXTENSION, detect_kind
+
+    # conteudo manda; o nome so entra quando o conteudo nao diz nada, para o
+    # leitor especializado poder explicar por que o arquivo esta quebrado
+    kind = (detect_kind(file_path)
+            or KIND_BY_EXTENSION.get(os.path.splitext(file_path)[1].lower()))
+    if kind == "samsung":
         return _parse_samsung_note(file_path, config, emit, output_base)
 
     device_setting = config.get("device", "auto")
@@ -507,7 +512,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             }
         )
         
-        is_pdf = file_path.lower().endswith('.pdf')
+        # pelo tipo detectado, nao pela extensao: PDF sem ".pdf" no nome
+        # cairia no caminho generico, sem recorte de figura, sem reposicionar
+        # o "diferente" e sem o fallback de formula
+        is_pdf = kind == "pdf"
         
         if is_pdf:
             import pypdfium2 as pdfium

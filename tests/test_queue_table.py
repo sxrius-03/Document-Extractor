@@ -146,9 +146,13 @@ class TestFolderDrop(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="de_drop_")
         self.addCleanup(shutil.rmtree, self.root, True)
         os.makedirs(os.path.join(self.root, "Unidade I"))
-        for relative in ["capa.pdf", os.path.join("Unidade I", "aula.pdf"),
-                         os.path.join("Unidade I", "leiame.txt")]:
-            open(os.path.join(self.root, relative), "w").close()
+        # conteudo de verdade: o tipo do documento e detectado pelos
+        # primeiros bytes, nao pelo nome
+        for relative in ["capa.pdf", os.path.join("Unidade I", "aula.pdf")]:
+            with open(os.path.join(self.root, relative), "wb") as handle:
+                handle.write(b"%PDF-1.7" + bytes([10]))
+        with open(os.path.join(self.root, "Unidade I", "leiame.txt"), "wb") as handle:
+            handle.write(b"texto solto")
         self.table = QueueTable()
 
     def test_folder_url_expands_into_its_supported_files(self):

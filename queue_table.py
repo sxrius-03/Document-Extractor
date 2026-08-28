@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 )
 
 from batch import expand_inputs
-from config_schema import SUPPORTED_EXTENSIONS  # noqa: F401
+from config_schema import detect_kind
 from theme import TOKENS
 
 # Estado antes de estetica: a cor responde "o que terminou e o que quebrou"
@@ -44,7 +44,7 @@ def supported_paths(urls):
         path = url.toLocalFile()
         if os.path.isdir(path):
             pairs.extend(expand_inputs([path]))
-        elif os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS:
+        elif detect_kind(path):
             pairs.append((path, None))
     return pairs
 

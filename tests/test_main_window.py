@@ -204,7 +204,8 @@ class TestAddFolderButton(unittest.TestCase):
         root = tempfile.mkdtemp(prefix="de_pick_")
         self.addCleanup(shutil.rmtree, root, True)
         os.makedirs(os.path.join(root, "sub"))
-        open(os.path.join(root, "sub", "a.pdf"), "w").close()
+        with open(os.path.join(root, "sub", "a.pdf"), "wb") as handle:
+            handle.write(b"%PDF-1.7\n")
 
         with patch("main.QFileDialog.getExistingDirectory", return_value=root):
             self.window.add_folder()

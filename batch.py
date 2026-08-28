@@ -22,7 +22,7 @@ import sys
 from multiprocessing import Process, Queue
 
 import config_schema
-from config_schema import SUPPORTED_EXTENSIONS
+from config_schema import detect_kind
 
 # Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
 DEFAULT_TIMEOUT_S = 1800
@@ -135,11 +135,12 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                 "error": f"Arquivo nao encontrado: {path}"})
             continue
 
-        extension = os.path.splitext(path)[1].lower()
-        if extension not in SUPPORTED_EXTENSIONS:
+        if detect_kind(path) is None:
+            extension = os.path.splitext(path)[1].lower()
             finish(path, index, {
                 "input": path, "success": False, "output": None,
-                "error": f"Formato nao suportado: {extension or '(sem extensao)'}"})
+                "error": f"Formato nao suportado: "
+                         f"{extension or '(sem extensao)'}"})
             continue
 
         def tag(event, _path=path, _index=index):
@@ -199,7 +200,9 @@ def expand_inputs(patterns):
             root = os.path.abspath(pattern)
             for folder, _dirs, files in os.walk(root):
                 for name in sorted(files):
-                    if os.path.splitext(name)[1].lower() in SUPPORTED_EXTENSIONS:
+                    # o tipo vem do conteudo: PDF com o nome cortado (sem
+                    # ".pdf") era ignorado em silencio na varredura
+                    if detect_kind(os.path.join(folder, name)):
                         pairs.append((os.path.join(folder, name), root))
         elif any(ch in pattern for ch in "*?["):
             pairs.extend((path, None) for path in sorted(glob.glob(pattern)))

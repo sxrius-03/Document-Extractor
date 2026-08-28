@@ -18,6 +18,69 @@ IMAGE_SUBDIR = "imagens"
 # caneta e, quase metade das vezes, o PDF de origem intacto.
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".pptx", ".sdocx", ".spd"})
 
+# Extensao -> tipo interno. O tipo e o que o resto do sistema pergunta; a
+# extensao e so uma das formas de descobri-lo.
+KIND_BY_EXTENSION = {".pdf": "pdf", ".docx": "docx", ".pptx": "pptx",
+                     ".sdocx": "samsung", ".spd": "samsung"}
+
+# Assinaturas de conteudo. Existem porque nome de arquivo mente: dois PDFs do
+# material de Calculo chegaram com o nome cortado em 90 caracteres pela
+# ferramenta que os baixou, sem o ".pdf" no fim. Eram PDFs intactos, e o
+# conversor os ignorava calado.
+_PDF_MAGIC = b"%PDF"
+_ZIP_MAGIC = b"PK\x03\x04"
+
+# Dentro de um ZIP, o que distingue cada formato. Ordem importa: uma nota do
+# Samsung Notes nao tem "word/", e um .docx nao tem "pageIdInfo.dat".
+_ZIP_MARKERS = (("samsung", ("pageIdInfo.dat", ".page")),
+                ("docx", ("word/",)),
+                ("pptx", ("ppt/",)))
+
+
+def _kind_from_zip(path):
+    """Olha as entradas do ZIP para separar docx, pptx e nota do Samsung."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return None
+    for kind, markers in _ZIP_MARKERS:
+        if any(name.startswith(marker) or name.endswith(marker)
+               for name in names for marker in markers):
+            return kind
+    return None
+
+
+def detect_kind(path):
+    """Tipo do documento: "pdf", "docx", "pptx", "samsung" — ou None.
+
+    O CONTEUDO decide. A extensao serve para saber o que procurar primeiro e
+    para nao abrir arquivo a toa, mas um ".pdf" que nao comeca com %PDF nao e
+    PDF, e um arquivo sem extensao nenhuma pode ser.
+
+    Falha fechada: ilegivel, vazio, pasta ou formato desconhecido devolvem
+    None, e quem chamou recusa o arquivo com mensagem.
+    """
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(4)
+    except OSError:
+        # nao da para inspecionar (nao existe, sem permissao, e uma pasta): o
+        # nome e a unica evidencia. Recusar aqui trocaria "arquivo nao
+        # encontrado" por "formato nao suportado", que manda procurar o erro
+        # no lugar errado.
+        if os.path.isdir(path):
+            return None
+        return KIND_BY_EXTENSION.get(os.path.splitext(path)[1].lower())
+
+    if header.startswith(_PDF_MAGIC):
+        return "pdf"
+    if header.startswith(_ZIP_MAGIC):
+        return _kind_from_zip(path)
+    return None
+
 def default_threads():
     """Nucleos fisicos, nao logicos.
 

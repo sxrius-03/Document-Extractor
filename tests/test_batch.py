@@ -17,11 +17,23 @@ class TestConvertBatch(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.addCleanup(shutil.rmtree, self.src, True)
 
+    # o tipo do documento vem do CONTEUDO, entao o arquivo de teste precisa
+    # comecar como o formato que o nome promete
+    HEADERS = {".pdf": b"%PDF-1.7\n", ".docx": None, ".pptx": None}
+
     def _make(self, name):
         """convert_batch exige arquivo existente, entao o teste cria de fato."""
         path = os.path.join(self.src, name)
-        with io.open(path, "w", encoding="utf-8") as handle:
-            handle.write("x")
+        extension = os.path.splitext(name)[1].lower()
+        header = self.HEADERS.get(extension)
+        if header is None and extension in (".docx", ".pptx"):
+            import zipfile
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("word/document.xml" if extension == ".docx"
+                                 else "ppt/presentation.xml", "x")
+            return path
+        with io.open(path, "wb") as handle:
+            handle.write(header or b"x")
         return path
 
     def test_does_not_import_qt(self):
@@ -254,8 +266,8 @@ class TestCli(unittest.TestCase):
 
     def test_glob_is_expanded(self):
         pdf = os.path.join(self.dir, "doc.pdf")
-        with io.open(pdf, "w", encoding="utf-8") as f:
-            f.write("x")
+        with io.open(pdf, "wb") as f:
+            f.write(b"%PDF-1.7\n")
         with patch.object(batch, "convert_batch", return_value=[]) as conv:
             batch.main([os.path.join(self.dir, "*.pdf"), "--out", self.dir,
                         "--json"], stdout=io.StringIO())
@@ -305,8 +317,14 @@ class TestFolderMirroring(unittest.TestCase):
     def _touch(self, relative):
         path = os.path.join(self.src, relative)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with io.open(path, "w", encoding="utf-8") as handle:
-            handle.write("x")
+        extension = os.path.splitext(path)[1].lower()
+        if extension == ".docx":
+            import zipfile
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("word/document.xml", "x")
+            return path
+        with io.open(path, "wb") as handle:
+            handle.write(b"%PDF-1.7\n" if extension == ".pdf" else b"x")
         return path
 
     def test_expand_walks_a_directory_and_keeps_the_root(self):
