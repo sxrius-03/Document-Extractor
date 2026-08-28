@@ -34,8 +34,8 @@ main.py (Qt entry point)
                 │   ├── unescape_html_entities()        ← &gt; → >
                 │   ├── normalize_math_glyphs()         ← font assembly pieces
                 │   ├── trim_runaway_latex()            ← decoder repetition
-                │   ├── join_spelled_out_words()        ← 	ext{ a n e l }
-                │   ├── close_latex_delimiters()        ← unclosed { \left egin
+                │   ├── join_spelled_out_words()        ← spelled-out 	ext{}
+                │   ├── close_latex_delimiters()        ← unclosed brace, \left, egin
                 │   ├── drop_orphan_marks()             ← combining mark with no base
                 │   └── restore_negations()             ← ≠ recovered from the PDF
                 ├── extract_docx.py ← Word extraction
