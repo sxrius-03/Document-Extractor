@@ -206,6 +206,23 @@ virar uma entrada de falha nomeada em vez de um erro genérico do lote.
 
 ---
 
+## Auditoria da saída
+
+```bash
+python audit_markdown.py "C:/saida/Calculo I"
+```
+
+Varre os `.md` já convertidos e reporta, por classe de defeito e com a causa
+nomeada, o que os reparos não pegaram: acento solto, entidade HTML, glifo de
+montagem do LaTeX, repetição do modelo de fórmula, palavra soletrada,
+delimitador sem par, marca combinante órfã, figura referenciada que não existe
+em disco. Sai com `1` se achou algo, então serve de portão em script.
+
+É assim que uma correção se prova no corpus inteiro, e não só no arquivo em que
+foi escrita.
+
+---
+
 ## Configuração
 
 A API lê o mesmo `config.json` da GUI. `overrides` (ou as flags da CLI) mudam

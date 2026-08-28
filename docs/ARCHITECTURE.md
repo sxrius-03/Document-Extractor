@@ -28,8 +28,16 @@ main.py (Qt entry point)
                 ├── utils.py        ← figure + text utilities
                 │   ├── extract_figures()               ← crops and saves figures
                 │   ├── inject_figures()                ← writes the Markdown links
+                │   └── clean_markdown()                ← calls the repairs below
+                ├── markdown_repairs.py  ← one function per defect class
                 │   ├── repair_diacritics()             ← LaTeX accents → real letters
-                │   └── clean_markdown()
+                │   ├── unescape_html_entities()        ← &gt; → >
+                │   ├── normalize_math_glyphs()         ← font assembly pieces
+                │   ├── trim_runaway_latex()            ← decoder repetition
+                │   ├── join_spelled_out_words()        ← 	ext{ a n e l }
+                │   ├── close_latex_delimiters()        ← unclosed { \left egin
+                │   ├── drop_orphan_marks()             ← combining mark with no base
+                │   └── restore_negations()             ← ≠ recovered from the PDF
                 ├── extract_docx.py ← Word extraction
                 └── extract_pptx.py ← PowerPoint extraction
 ```
@@ -67,7 +75,8 @@ parse_document(file_path)
                │
                ▼
         inject_figures()             ← substitutes <!-- image --> markers
-        clean_markdown()             ← control chars, blank lines, LaTeX accents
+        clean_markdown()             ← control chars, blank lines, then repair_markdown()
+        _restore_negations_from_pdf()← re-reads the PDF to place every ≠
                │
                ▼
         Result dict: { success, text, device_used, warning, warnings }
