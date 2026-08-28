@@ -142,6 +142,18 @@ class TestLatexDelimiters(unittest.TestCase):
         out = close_latex_delimiters("$$" + "\\frac { a { b { c { d { e { f { g { h { i " + "$$")
         self.assertIn(UNBALANCED_NOTE, out)
 
+    def test_duplicate_environment_gets_its_own_end(self):
+        r"""Dois \begin{cases} com um \end so ainda deixam um aberto."""
+        out = close_latex_delimiters(
+            r"$$\begin{cases} a \begin{cases} b \end{cases}$$")
+        self.assertEqual(out.count(r"\end{cases}"), 2)
+
+    def test_stray_closing_brace_is_removed(self):
+        """Chave sobrando encerra a formula cedo e o KaTeX aborta o bloco."""
+        out = close_latex_delimiters(r"$$a } + \frac { b } { c }$$")
+        self.assertNotIn("a } +", out)
+        self.assertIn(r"\frac { b } { c }", out)
+
     def test_escaped_braces_do_not_count(self):
         md = "$$\\{ x \\}$$"
         self.assertEqual(close_latex_delimiters(md), md)

@@ -72,13 +72,19 @@ _ENTITIES = {"&gt;": ">", "&lt;": "<", "&amp;": "&", "&quot;": '"',
 _ENTITY_PATTERN = re.compile("|".join(re.escape(e) for e in _ENTITIES))
 _FENCE = re.compile(r"```.*?```", re.S)
 
+# Referencia numerica tambem e escape do Docling. A excecao e a barra
+# vertical: dentro de tabela ela PRECISA continuar escapada, senao parte a
+# celula — "&#124; x - b &#124;" e o modulo, nao duas colunas novas.
+_PIPE_ENTITY = "&#124;"
+_NUMERIC_ENTITY = re.compile(r"&#(\d{1,5});")
+
 
 def unescape_html_entities(text):
     """Devolve "&gt;" ao ">" que era, sem estragar Markdown.
 
-    Duas ressalvas: dentro de bloco de codigo o texto e literal e nao se
-    mexe; e ">" no inicio da linha vira citacao em Markdown, entao ali a
-    entidade fica como esta.
+    Tres ressalvas: dentro de bloco de codigo o texto e literal e nao se
+    mexe; ">" no inicio da linha vira citacao em Markdown, entao ali a
+    entidade fica; e a barra vertical continua escapada por causa das tabelas.
     """
     def unescape_chunk(chunk):
         def replace(match):
@@ -87,7 +93,15 @@ def unescape_html_entities(text):
                     and not chunk[line_start:match.start()].strip()):
                 return match.group(0)
             return _ENTITIES[match.group(0)]
-        return _ENTITY_PATTERN.sub(replace, chunk)
+
+        def decode_numeric(match):
+            if match.group(0) == _PIPE_ENTITY:
+                return match.group(0)
+            code = int(match.group(1))
+            return chr(code) if 32 <= code < 0x110000 else match.group(0)
+
+        return _NUMERIC_ENTITY.sub(decode_numeric,
+                                   _ENTITY_PATTERN.sub(replace, chunk))
 
     out, last = [], 0
     for fence in _FENCE.finditer(text):
@@ -188,39 +202,88 @@ def join_spelled_out_words(text):
 # bloco inteiro e o leitor ve o codigo cru. Quase sempre falta o fechamento
 # final, que o modelo cortou.
 _ESCAPED_BRACE = re.compile(r"\\[{}]")
+# A fronteira `(?![a-zA-Z])` nao e detalhe: sem ela `\rightarrow` conta como
+# `\right`, e todo bloco com uma seta parece desbalanceado. Foram 13 falsos
+# positivos no corpus antes disso.
+_LEFT = re.compile(r"\\left(?![a-zA-Z])")
+_RIGHT = re.compile(r"\\right(?![a-zA-Z])")
 _BEGIN = re.compile(r"\\begin\s*\{(\w+\*?)\}")
 _END = re.compile(r"\\end\s*\{(\w+\*?)\}")
 UNBALANCED_NOTE = "<!-- formula possivelmente incompleta: delimitador sem par -->"
 _MAX_AUTO_CLOSE = 3
 
 
-def close_latex_delimiters(text):
-    """Fecha delimitador que ficou aberto no fim do bloco.
+def _missing_environments(body):
+    """Ambientes abertos e nunca fechados, do mais interno para o mais externo.
 
-    Só acrescenta o que falta no fim, e so ate `_MAX_AUTO_CLOSE`: acima disso
-    o bloco esta corrompido de verdade, e inventar fechamento produziria uma
-    formula errada com cara de certa. Nesse caso, anota.
+    Conta POR NOME e por profundidade: dois `\\begin{cases}` com um `\\end{cases}`
+    so ainda deixam um aberto, e olhar apenas se o nome aparece em algum lugar
+    nao percebe isso.
+    """
+    stack = []
+    for match in re.finditer(r"\\(begin|end)\s*\{(\w+\*?)\}", body):
+        if match.group(1) == "begin":
+            stack.append(match.group(2))
+        elif stack and stack[-1] == match.group(2):
+            stack.pop()
+        elif match.group(2) in stack:          # fechou um de fora antes da hora
+            stack.remove(match.group(2))
+    return list(reversed(stack))
+
+
+def _drop_stray_closing_braces(body):
+    """Remove "}" que fecha o que nunca foi aberto.
+
+    Chave sobrando encerra a formula cedo e o KaTeX aborta o bloco. Qual e a
+    intrusa nao e chute: varrendo da esquerda para a direita, e a que aparece
+    com profundidade zero.
+    """
+    depth, out, removed = 0, [], 0
+    index = 0
+    while index < len(body):
+        pair = body[index:index + 2]
+        if pair in ("\\{", "\\}"):             # chave escapada e conteudo
+            out.append(pair)
+            index += 2
+            continue
+        char = body[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                removed += 1
+                index += 1
+                continue
+            depth -= 1
+        out.append(char)
+        index += 1
+    return "".join(out), removed, depth
+
+
+def close_latex_delimiters(text):
+    """Fecha o que ficou aberto e remove o que fecha demais.
+
+    Tres desequilibrios, tres tratamentos: ambiente sem `\\end` ganha o seu;
+    `\\left` sem par ganha `\\right.`; chave sobrando e removida, chave
+    faltando e acrescentada — esta ultima ate `_MAX_AUTO_CLOSE`, porque acima
+    disso o bloco esta corrompido de verdade e inventar fechamento produziria
+    uma formula errada com cara de certa. O que sobrar assim e anotado.
     """
     def fix(match):
         body = match.group(1)
-        counted = _ESCAPED_BRACE.sub("", body)
 
-        suffix = ""
-        for name in reversed([m.group(1) for m in _BEGIN.finditer(body)]):
-            if len(_END.findall(body)) < len(_BEGIN.findall(body)):
-                if not re.search(r"\\end\s*\{" + re.escape(name) + r"\}", body + suffix):
-                    suffix += r" \end{" + name + "}"
+        body, removed, missing_brace = _drop_stray_closing_braces(body)
 
-        missing_right = (len(re.findall(r"\\left", body))
-                         - len(re.findall(r"\\right", body)))
-        suffix += r" \right." * max(0, missing_right)
+        suffix = "".join(r" \end{" + name + "}"
+                         for name in _missing_environments(body))
+        suffix += r" \right." * max(
+            0, len(_LEFT.findall(body)) - len(_RIGHT.findall(body)))
 
-        missing_brace = counted.count("{") - counted.count("}")
-        if missing_brace > _MAX_AUTO_CLOSE or missing_brace < 0:
+        if missing_brace > _MAX_AUTO_CLOSE:
             return match.group(0) + "\n\n" + UNBALANCED_NOTE
-        suffix += "}" * max(0, missing_brace)
+        suffix += "}" * missing_brace
 
-        if not suffix:
+        if not suffix and not removed:
             return match.group(0)
         return "$$" + body.rstrip() + suffix + "$$"
 

@@ -26,11 +26,13 @@ CHECKS = [
      "i/j sem pingo sobrando de um acento desfeito"),
     ("marca-combinante-orfa", re.compile(r"(?<![\w\)\]\}])[\u0300-\u036f]"),
      "marca combinante sem letra de base (inclui o tracinho do simbolo diferente)"),
-    ("entidade-html", re.compile(r"&(?:gt|lt|amp|quot|apos|#\d+);"),
+    # &#124; fica de fora: a barra vertical PRECISA seguir escapada dentro de
+    # tabela, senao "&#124; x - b &#124;" (modulo) parte a celula em duas.
+    ("entidade-html", re.compile(r"&(?:gt|lt|amp|quot|apos|#(?!124;)\d+);"),
      "escape do Docling que sobrou na prosa"),
     ("glifo-de-montagem", re.compile(r"[\ue000-\uf8ff\ufe37\ufe38]"),
      "pedaco de delimitador grande das fontes do LaTeX"),
-    ("latex-repetido", re.compile(r"(?:\\+[ \t]*){12,}|(?:(\S{1,3})[ \t]+)(?:\1[ \t]+){19,}"),
+    ("latex-repetido", None,
      "modelo de formula travado repetindo o mesmo token"),
     ("latex-nao-decodificada", re.compile(r"formula-not-decoded"),
      "formula que o Docling nao decodificou (enriquecimento desligado?)"),
@@ -44,20 +46,36 @@ CHECKS = [
 
 _LATEX_BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
 _ESCAPED_BRACE = re.compile(r"\\[{}]")
+# `(?![a-zA-Z])` senao \rightarrow conta como \right e a formula correta e
+# acusada de desbalanceada.
+_LEFT = re.compile(r"\\left(?![a-zA-Z])")
+_RIGHT = re.compile(r"\\right(?![a-zA-Z])")
+_REPETITION = [re.compile(r"(?:\\+[ \t]*){12,}"),
+               re.compile(r"(?:(\S{1,3})[ \t]+)(?:\1[ \t]+){19,}")]
+_BEGIN_ANY = re.compile(r"\\begin\s*\{")
+_END_ANY = re.compile(r"\\end\s*\{")
 
 
 def _structural_findings(path, text):
-    """As checagens que precisam contar pares, nao casar um padrao."""
+    """As checagens que precisam de contexto, nao de um padrao no texto solto."""
     if text.count("$$") % 2:
         yield "delimitador-sem-par", f"numero impar de $$ ({text.count('$$')})"
 
     for match in _LATEX_BLOCK.finditer(text):
         body = _ESCAPED_BRACE.sub("", match.group(1))
+
+        # repeticao SO dentro da formula: na prosa, "Nome: . . . . . ." e a
+        # linha pontilhada de uma prova, conteudo legitimo do documento
+        for pattern in _REPETITION:
+            if pattern.search(body):
+                yield "latex-repetido", body[:70]
+                break
+
         pairs = [("chaves", body.count("{"), body.count("}")),
-                 ("left/right", len(re.findall(r"\\left", body)),
-                  len(re.findall(r"\\right", body))),
-                 ("begin/end", len(re.findall(r"\\begin", body)),
-                  len(re.findall(r"\\end", body)))]
+                 ("left/right", len(_LEFT.findall(body)),
+                  len(_RIGHT.findall(body))),
+                 ("begin/end", len(_BEGIN_ANY.findall(body)),
+                  len(_END_ANY.findall(body)))]
         for name, opened, closed in pairs:
             if opened != closed:
                 yield ("delimitador-sem-par",
