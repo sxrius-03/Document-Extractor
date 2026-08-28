@@ -18,13 +18,18 @@ _MIN_PX_SAVE = 80          # Minimum width/height in pixels to save a cropped fi
 # TEXT CLEANING & SANITIZATION UTILITIES
 # ──────────────────────────────────────────────
 def sanitize_filename(name: str) -> str:
-    """Remove special characters and limit filename lengths to 120 characters."""
-    name = re.sub(r'\.pdf$', '', name, flags=re.IGNORECASE)
-    name = re.sub(r'[<>:"/\\|?*]', '_', name)
-    name = re.sub(r'_+', '_', name)
-    if len(name) > 120:
-        name = name[:120]
-    return name.strip('_ ')
+    """Deixa o nome utilizavel no Windows mudando o MINIMO possivel.
+
+    A pasta de imagens leva este nome, e ela precisa casar com o documento:
+    colapsar "___" em "_" fazia "Handout___002_C_lculo_I___Fun__es" virar
+    "Handout_002_C_lculo_I_Fun_es", que nao e o nome de arquivo nenhum.
+
+    Some so o que o sistema de arquivos recusa: caracteres proibidos, os de
+    controle, e ponto ou espaco no fim.
+    """
+    name = re.sub(r'[<>:"/\\|?*]', "_", name)
+    name = re.sub(r"[\x00-\x1f]", "", name)
+    return name.rstrip(". ")[:120].rstrip(". ")
 
 
 # Acentos que PDFs de LaTeX escrevem como glifo separado, e o combinante
@@ -76,12 +81,45 @@ def repair_diacritics(text: str) -> str:
     return _ORPHAN_CONSONANT.sub(lambda m: m.group(1), text)
 
 
+# O modelo de formula decodifica em modo guloso e as vezes trava em
+# repeticao: uma Baskara legitima saiu com 3585 caracteres de barra invertida
+# depois do fim da conta. Barra dupla de verdade e quebra de linha e aparece
+# aos pares em matriz e sistema, dai o piso alto de 12 repeticoes.
+_LATEX_BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
+_LATEX_RUNAWAY = re.compile(r"(?:\\+[ \t]*){12,}")
+_LATEX_TRAILING_JUNK = re.compile(
+    r"(?:\s*(?:\\\\|\\quad|\\,|\\;|\\!|\\intertext\s*\{[^}]*\}))+\s*$")
+_TRUNCATED_NOTE = "<!-- formula truncada: o modelo entrou em repeticao -->"
+_UNREADABLE_NOTE = "<!-- formula ilegivel: o modelo entrou em repeticao -->"
+
+
+def trim_runaway_latex(md_text: str) -> str:
+    """Corta a formula no ponto em que o modelo comecou a se repetir.
+
+    O prefixo costuma ser a conta inteira e correta, entao jogar o bloco fora
+    perderia matematica boa. O corte fica anotado: formula que sai pela metade
+    sem aviso e pior do que formula ausente.
+    """
+    def fix(match):
+        body = match.group(1)
+        hit = _LATEX_RUNAWAY.search(body)
+        if hit is None:
+            return match.group(0)
+        kept = _LATEX_TRAILING_JUNK.sub("", body[:hit.start()]).strip()
+        if not kept:
+            return _UNREADABLE_NOTE
+        return "$$" + kept + "$$\n\n" + _TRUNCATED_NOTE
+
+    return _LATEX_BLOCK.sub(fix, md_text)
+
+
 def clean_markdown(md_text: str) -> str:
     """Clean markdown post-extraction to remove floating numbers and control characters."""
     md_text = re.sub(r'^\s*\d{1,3}\s*$', '', md_text, flags=re.MULTILINE)
     md_text = re.sub(r'\n{4,}', '\n\n\n', md_text)
     md_text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', md_text)
     md_text = repair_diacritics(md_text)
+    md_text = trim_runaway_latex(md_text)
     return md_text.strip()
 
 

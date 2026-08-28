@@ -169,3 +169,70 @@ class TestDiacriticRepair(unittest.TestCase):
 
     def test_clean_markdown_repairs_diacritics(self):
         self.assertIn("Fun\u00e7\u00e3o", clean_markdown("## Fun\u00b8 c\u02dc ao"))
+
+
+class TestSanitizeKeepsTheOriginalName(unittest.TestCase):
+    """A pasta de imagens leva o nome do documento. Ela tinha de ser copia
+    exata do original: "Handout___002...pdf" virava
+    "Handout_002_C_lculo_I_Fun_es", e o nome deixava de casar com o arquivo."""
+
+    def test_repeated_underscores_survive(self):
+        self.assertEqual(sanitize_filename("Handout___002_C_lculo_I___Fun__es"),
+                         "Handout___002_C_lculo_I___Fun__es")
+
+    def test_illegal_characters_still_become_underscore(self):
+        self.assertEqual(sanitize_filename('rel:ato/rio*final'),
+                         "rel_ato_rio_final")
+
+    def test_accents_and_spaces_are_kept(self):
+        self.assertEqual(sanitize_filename("Aula 3 - Funções"),
+                         "Aula 3 - Funções")
+
+    def test_trailing_dot_and_space_are_dropped(self):
+        """Windows recusa nome terminado em ponto ou espaco."""
+        self.assertEqual(sanitize_filename("relatorio. "), "relatorio")
+
+    def test_长_names_are_capped(self):
+        self.assertLessEqual(len(sanitize_filename("a" * 200)), 120)
+
+
+class TestRunawayLatex(unittest.TestCase):
+    """O modelo de formula decodifica em modo guloso e as vezes entra em
+    repeticao: uma formula real de Baskara terminou com 3585 caracteres de
+    barra invertida. O prefixo valido se aproveita; o resto e lixo."""
+
+    def test_runaway_tail_is_cut_and_the_math_kept(self):
+        from engines.utils import trim_runaway_latex
+        md = "$$a x ^ { 2 } + b x + c = 0" + " \\\\" * 40 + "$$"
+        out = trim_runaway_latex(md)
+        self.assertIn("a x ^ { 2 } + b x + c = 0", out)
+        self.assertNotIn("\\ \\ \\ \\\\", out)
+
+    def test_the_cut_is_announced(self):
+        from engines.utils import trim_runaway_latex
+        md = "$$x = 1" + " \\\\" * 40 + "$$"
+        self.assertIn("<!-- formula truncada", trim_runaway_latex(md))
+
+    def test_legitimate_double_backslashes_are_untouched(self):
+        """`\\` e quebra de linha em LaTeX: matriz e sistema usam varias."""
+        from engines.utils import trim_runaway_latex
+        md = "$$a = 1 \\ \\ b = 2 \\ c = 3$$"
+        self.assertEqual(trim_runaway_latex(md), md)
+
+    def test_block_that_is_only_garbage_becomes_a_marker(self):
+        from engines.utils import trim_runaway_latex
+        out = trim_runaway_latex("$$" + " \\\\" * 40 + "$$")
+        self.assertNotIn("$$", out)
+        self.assertIn("<!-- formula", out)
+
+    def test_hallucinated_trailing_intertext_goes_with_the_tail(self):
+        from engines.utils import trim_runaway_latex
+        md = ("$$x = 0 \\ \intertext { f o r d i d o d o w } \quad"
+              + " \\\\" * 40 + "$$")
+        out = trim_runaway_latex(md)
+        self.assertIn("x = 0", out)
+        self.assertNotIn("intertext", out)
+
+    def test_clean_markdown_trims_runaway_formulas(self):
+        md = "$$x = 1" + " \\\\" * 40 + "$$"
+        self.assertNotIn("\\ \\ \\ \\\\", clean_markdown(md))

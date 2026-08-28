@@ -459,7 +459,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
 
         img_path_dir = image_dir_for(md_path_dir)
 
-        safe_name = sanitize_filename(os.path.basename(file_path))
+        # o stem, sem extensao: a pasta de imagens espelha o nome do
+        # documento, e "...pdf_extracted" nao e o nome de arquivo nenhum
+        safe_name = sanitize_filename(
+            os.path.splitext(os.path.basename(file_path))[0])
         img_subdir = os.path.join(img_path_dir, f"{safe_name}_extracted")
         
         # Compute portable relative Markdown link directory
