@@ -32,94 +32,19 @@ def sanitize_filename(name: str) -> str:
     return name.rstrip(". ")[:120].rstrip(". ")
 
 
-# Acentos que PDFs de LaTeX escrevem como glifo separado, e o combinante
-# equivalente. O PDF nao contem a letra composta: recompor aqui e a unica
-# chance de "fun¸ c˜ ao" virar "função".
-_SPACING_ACCENTS = {
-    "´": "́",  # acute
-    "ˊ": "́",
-    "ˋ": "̀",  # grave
-    "˜": "̃",  # tilde
-    "¸": "̧",  # cedilla
-    "ˆ": "̂",  # circumflex
-    "¨": "̈",  # diaeresis
-    "ˇ": "̌",  # caron
-}
-
-# LaTeX poe o acento sobre o i SEM pingo; U+0131 + combinante nao tem forma
-# composta em Unicode, entao a base volta a ser i antes de normalizar.
-_DOTLESS = {"ı": "i", "ȷ": "j"}
-
-_ACCENT_PATTERN = re.compile(
-    "([" + "".join(_SPACING_ACCENTS) + r"])[ 	]?([A-Za-zıȷ])")
-
-
-# Consoante maiuscula sozinha antes de vogal maiuscula acentuada: sobra da
-# primeira letra de uma palavra cujo acento o LaTeX desenhou solto. No PDF
-# "CALCULO I" o acento vai parar no FIM da linha ("CALCULO I ´"); o Docling o
-# reordena pela posicao do glifo e entrega "C ´ ALCULO".
-#
-# So consoante: "A", "E" e "O" sao palavras em portugues, e juntar produziria
-# "AARVORE" a partir de "A ARVORE".
-_ORPHAN_CONSONANT = re.compile(
-    r"(?<![A-Za-zÀ-ÿ])([BCDFGHJKLMNPQRSTVWXYZ])[ 	]+"
-    r"(?=[À-Ý][A-ZÀ-Ý])")
-
-
-def repair_diacritics(text: str) -> str:
-    """Recompoe acento solto + letra numa unica letra acentuada.
-
-    O espaco entre o acento e a letra some (era artefato do glifo), mas o
-    espaco ANTES do acento fica: em "A ´ e o dominio" o "´ e" e a palavra
-    "e" inteira, e juntar produziria "Ae". A excecao esta em
-    `_ORPHAN_CONSONANT`, aplicada depois da composicao.
-    """
-    def compose(match):
-        base = _DOTLESS.get(match.group(2), match.group(2))
-        return unicodedata.normalize("NFC", base + _SPACING_ACCENTS[match.group(1)])
-    text = _ACCENT_PATTERN.sub(compose, text)
-    return _ORPHAN_CONSONANT.sub(lambda m: m.group(1), text)
-
-
-# O modelo de formula decodifica em modo guloso e as vezes trava em
-# repeticao: uma Baskara legitima saiu com 3585 caracteres de barra invertida
-# depois do fim da conta. Barra dupla de verdade e quebra de linha e aparece
-# aos pares em matriz e sistema, dai o piso alto de 12 repeticoes.
-_LATEX_BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
-_LATEX_RUNAWAY = re.compile(r"(?:\\+[ \t]*){12,}")
-_LATEX_TRAILING_JUNK = re.compile(
-    r"(?:\s*(?:\\\\|\\quad|\\,|\\;|\\!|\\intertext\s*\{[^}]*\}))+\s*$")
-_TRUNCATED_NOTE = "<!-- formula truncada: o modelo entrou em repeticao -->"
-_UNREADABLE_NOTE = "<!-- formula ilegivel: o modelo entrou em repeticao -->"
-
-
-def trim_runaway_latex(md_text: str) -> str:
-    """Corta a formula no ponto em que o modelo comecou a se repetir.
-
-    O prefixo costuma ser a conta inteira e correta, entao jogar o bloco fora
-    perderia matematica boa. O corte fica anotado: formula que sai pela metade
-    sem aviso e pior do que formula ausente.
-    """
-    def fix(match):
-        body = match.group(1)
-        hit = _LATEX_RUNAWAY.search(body)
-        if hit is None:
-            return match.group(0)
-        kept = _LATEX_TRAILING_JUNK.sub("", body[:hit.start()]).strip()
-        if not kept:
-            return _UNREADABLE_NOTE
-        return "$$" + kept + "$$\n\n" + _TRUNCATED_NOTE
-
-    return _LATEX_BLOCK.sub(fix, md_text)
-
-
 def clean_markdown(md_text: str) -> str:
-    """Clean markdown post-extraction to remove floating numbers and control characters."""
+    """Limpeza generica + os reparos por classe de defeito.
+
+    Os reparos moram em `engines/markdown_repairs.py`, um por causa: acento de
+    LaTeX, entidade HTML, glifo de montagem, repeticao do modelo, palavra
+    soletrada, delimitador aberto, marca orfa.
+    """
+    from engines.markdown_repairs import repair_markdown
+
     md_text = re.sub(r'^\s*\d{1,3}\s*$', '', md_text, flags=re.MULTILINE)
     md_text = re.sub(r'\n{4,}', '\n\n\n', md_text)
     md_text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', md_text)
-    md_text = repair_diacritics(md_text)
-    md_text = trim_runaway_latex(md_text)
+    md_text = repair_markdown(md_text)
     return md_text.strip()
 
 

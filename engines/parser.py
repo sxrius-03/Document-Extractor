@@ -309,6 +309,30 @@ def _parse_samsung_note(file_path, config, emit, output_base):
             "warnings": warnings_list}
 
 
+def _restore_negations_from_pdf(markdown, pdf_path, emit):
+    """Le o texto cru do PDF e devolve o "!=" as igualdades certas.
+
+    Falha fechada: PDF ilegivel aqui nao pode derrubar uma conversao que ja
+    deu certo, entao o erro vira aviso e o Markdown segue como estava.
+    """
+    from engines.markdown_repairs import restore_negations
+
+    try:
+        import pypdfium2 as pdfium
+
+        document = pdfium.PdfDocument(pdf_path)
+        try:
+            raw = chr(10).join(page.get_textpage().get_text_range()
+                                for page in document)
+        finally:
+            document.close()
+    except Exception as error:
+        emit(type="log", level="warn",
+             message=f"Nao foi possivel conferir os sinais de diferente: {error}")
+        return markdown
+    return restore_negations(markdown, raw)
+
+
 def build_pipeline_options(config, resolved_device):
     """Monta as opcoes do pipeline do Docling a partir do config.
 
@@ -540,6 +564,11 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                 extracted_markdown = inject_figures(extracted_markdown, figures)
 
             extracted_markdown = clean_markdown(extracted_markdown)
+            # o "diferente" so pode ser reposicionado com o PDF na mao: o
+            # Docling separa a barra do "=" e o texto passa a afirmar o
+            # contrario ("a = 1" onde o documento diz "a != 1")
+            extracted_markdown = _restore_negations_from_pdf(
+                extracted_markdown, file_path, emit)
         else:
             from docling_core.types.doc.document import ImageRefMode
             result = converter.convert(file_path)

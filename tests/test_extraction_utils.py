@@ -117,60 +117,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestDiacriticRepair(unittest.TestCase):
-    """PDFs gerados por LaTeX escrevem o acento como GLIFO SEPARADO.
-
-    "funcao" sai do Docling como "fun" + U+00B8 + espaco + "c" + U+02DC +
-    espaco + "ao". Nao e bug do Docling nem de encoding de leitura: o PDF nao
-    tem a letra composta em lugar nenhum. Recompor e trabalho de pos-processo.
-    """
-
-    def test_cedilla_and_tilde_compose_into_the_word(self):
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("fun\u00b8 c\u02dc ao"), "fun\u00e7\u00e3o")
-
-    def test_acute_over_dotless_i(self):
-        """LaTeX usa i sem pingo debaixo do acento; NFC nao compoe U+0131."""
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("dom\u00b4 \u0131nio"), "dom\u00ednio")
-
-    def test_standalone_accent_keeps_the_word_break(self):
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("A \u00b4 e o dom\u00ednio"),
-                         "A \u00e9 o dom\u00ednio")
-
-    def test_circumflex_composes(self):
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("ex\u02c6 encia"), "ex\u00eancia")
-
-    def test_lone_uppercase_consonant_rejoins_its_word(self):
-        """No PDF o acento de CALCULO fica solto no fim da linha; o Docling o
-        reordena por posicao e produz "C ´ ALCULO". Consoante maiuscula
-        sozinha nao e palavra em portugues, entao ali o acento junta os dois.
-        """
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("GROSSO C ´ ALCULO I"),
-                         "GROSSO CÁLCULO I")
-
-    def test_lone_uppercase_vowel_stays_a_word(self):
-        """"A", "E" e "O" sao palavras: juntar produziria "AÁRVORE"."""
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("A ´ ARVORE SECA"),
-                         "A ÁRVORE SECA")
-
-    def test_lowercase_word_before_the_accent_is_never_joined(self):
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("um ´ unico caso"),
-                         "um único caso")
-
-    def test_untouched_when_there_is_nothing_to_repair(self):
-        from engines.utils import repair_diacritics
-        self.assertEqual(repair_diacritics("funcao ja correta"), "funcao ja correta")
-
-    def test_clean_markdown_repairs_diacritics(self):
-        self.assertIn("Fun\u00e7\u00e3o", clean_markdown("## Fun\u00b8 c\u02dc ao"))
-
-
 class TestSanitizeKeepsTheOriginalName(unittest.TestCase):
     """A pasta de imagens leva o nome do documento. Ela tinha de ser copia
     exata do original: "Handout___002...pdf" virava
@@ -196,43 +142,3 @@ class TestSanitizeKeepsTheOriginalName(unittest.TestCase):
         self.assertLessEqual(len(sanitize_filename("a" * 200)), 120)
 
 
-class TestRunawayLatex(unittest.TestCase):
-    """O modelo de formula decodifica em modo guloso e as vezes entra em
-    repeticao: uma formula real de Baskara terminou com 3585 caracteres de
-    barra invertida. O prefixo valido se aproveita; o resto e lixo."""
-
-    def test_runaway_tail_is_cut_and_the_math_kept(self):
-        from engines.utils import trim_runaway_latex
-        md = "$$a x ^ { 2 } + b x + c = 0" + " \\\\" * 40 + "$$"
-        out = trim_runaway_latex(md)
-        self.assertIn("a x ^ { 2 } + b x + c = 0", out)
-        self.assertNotIn("\\ \\ \\ \\\\", out)
-
-    def test_the_cut_is_announced(self):
-        from engines.utils import trim_runaway_latex
-        md = "$$x = 1" + " \\\\" * 40 + "$$"
-        self.assertIn("<!-- formula truncada", trim_runaway_latex(md))
-
-    def test_legitimate_double_backslashes_are_untouched(self):
-        """`\\` e quebra de linha em LaTeX: matriz e sistema usam varias."""
-        from engines.utils import trim_runaway_latex
-        md = "$$a = 1 \\ \\ b = 2 \\ c = 3$$"
-        self.assertEqual(trim_runaway_latex(md), md)
-
-    def test_block_that_is_only_garbage_becomes_a_marker(self):
-        from engines.utils import trim_runaway_latex
-        out = trim_runaway_latex("$$" + " \\\\" * 40 + "$$")
-        self.assertNotIn("$$", out)
-        self.assertIn("<!-- formula", out)
-
-    def test_hallucinated_trailing_intertext_goes_with_the_tail(self):
-        from engines.utils import trim_runaway_latex
-        md = ("$$x = 0 \\ \intertext { f o r d i d o d o w } \quad"
-              + " \\\\" * 40 + "$$")
-        out = trim_runaway_latex(md)
-        self.assertIn("x = 0", out)
-        self.assertNotIn("intertext", out)
-
-    def test_clean_markdown_trims_runaway_formulas(self):
-        md = "$$x = 1" + " \\\\" * 40 + "$$"
-        self.assertNotIn("\\ \\ \\ \\\\", clean_markdown(md))
