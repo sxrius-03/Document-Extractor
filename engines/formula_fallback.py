@@ -28,8 +28,9 @@ _LATEX_BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
 # Prefixo usado para casar o bloco do Markdown com o item do documento: os
 # reparos mexem no FIM (truncam, fecham delimitador), nunca no comeco.
 _MATCH_PREFIX = 24
-# abaixo disto o prefixo casa qualquer coisa ("x=", "a+")
-_MIN_PREFIX = 6
+# abaixo disto o prefixo casaria qualquer coisa: "\frac{" tem 6 e aparece em
+# metade das formulas do corpus
+_MIN_PREFIX = 8
 
 
 def _convert(latex):
@@ -98,28 +99,45 @@ def _condense(text):
     return re.sub(r"\s+", "", text or "")
 
 
+def _common_prefix(first, second):
+    """Quantos caracteres iniciais as duas cadeias compartilham."""
+    size = 0
+    for left, right in zip(first, second):
+        if left != right:
+            break
+        size += 1
+    return size
+
+
 def _match_formula(body, formulas, used):
     """Acha o item do documento que originou este bloco.
 
-    Casa pelo inicio do LaTeX, ignorando espaco. Um item so serve a um bloco:
-    formulas repetidas no documento (frequente em lista de exercicios) senao
-    apontariam todas para o mesmo recorte.
+    Casa pelo MAIOR prefixo em comum, e nao por igualdade de prefixo: os
+    reparos podem cortar dentro da janela de comparacao. Foi o que aconteceu
+    com "\\begin{array} { c c c ... }", truncado no meio da especificacao de
+    colunas — sobraram 14 caracteres iguais e nenhuma das duas cadeias era
+    prefixo da outra.
+
+    Um item so serve a um bloco: formula repetida no documento (comum em
+    lista de exercicios) senao apontaria varias vezes para o mesmo recorte.
     """
     prefix = _condense(body)[:_MATCH_PREFIX]
     if len(prefix) < _MIN_PREFIX:
         return None
+
+    best_index, best_score = None, 0
     for index, formula in enumerate(formulas):
         if index in used:
             continue
         candidate = _condense(formula.get("text"))[:_MATCH_PREFIX]
-        # comparar por prefixo, e nao por fatia de tamanho fixo: um bloco
-        # truncado pelos reparos e MENOR que o item original, e a fatia de 24
-        # caracteres nunca seria igual
-        if len(candidate) >= _MIN_PREFIX and (candidate.startswith(prefix)
-                                              or prefix.startswith(candidate)):
-            used.add(index)
-            return formula
-    return None
+        score = _common_prefix(prefix, candidate)
+        if score > best_score:
+            best_index, best_score = index, score
+
+    if best_index is None or best_score < _MIN_PREFIX:
+        return None
+    used.add(best_index)
+    return formulas[best_index]
 
 
 def replace_unrenderable_formulas(md_text, formulas, pdf_path, img_subdir,

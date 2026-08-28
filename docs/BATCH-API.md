@@ -206,6 +206,27 @@ virar uma entrada de falha nomeada em vez de um erro genérico do lote.
 
 ---
 
+## Fórmulas que não validam viram imagem
+
+Todo bloco `$$...$$` passa pelo `latex2mathml` antes de sair. O que **reprova**
+não vai como LaTeX quebrado nem some: a região da fórmula é recortada da página
+do PDF e entra como imagem, com um comentário HTML dizendo por quê.
+
+```markdown
+![Fórmula pag.3](imagens/<doc>_extracted/p3_formula1.png)
+
+<!-- formula como imagem: o LaTeX extraido nao e valido e nao renderizaria -->
+```
+
+Fórmula válida continua texto — pesquisável e copiável, que é o que se quer
+quando está correta. Sem posição no documento (logo sem recorte possível) ou com
+falha ao gravar o PNG, o bloco fica como está: LaTeX quebrado incomoda menos do
+que link para imagem inexistente.
+
+No corpus de Cálculo I, 3 de 172 blocos caíram nesse caminho.
+
+---
+
 ## Auditoria da saída
 
 ```bash

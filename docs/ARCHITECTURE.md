@@ -38,6 +38,10 @@ main.py (Qt entry point)
                 │   ├── close_latex_delimiters()        ← unclosed brace, left, begin
                 │   ├── drop_orphan_marks()             ← combining mark with no base
                 │   └── restore_negations()             ← ≠ recovered from the PDF
+                ├── formula_fallback.py  ← last resort for broken formulas
+                │   ├── is_renderable()                 ← latex2mathml as the gate
+                │   ├── collect_formulas()              ← latex + page + bbox
+                │   └── crop_formula()                  ← the equation as printed
                 ├── extract_docx.py ← Word extraction
                 └── extract_pptx.py ← PowerPoint extraction
 ```
@@ -77,6 +81,8 @@ parse_document(file_path)
         inject_figures()             ← substitutes <!-- image --> markers
         clean_markdown()             ← control chars, blank lines, then repair_markdown()
         _restore_negations_from_pdf()← re-reads the PDF to place every ≠
+        replace_unrenderable_formulas() ← whatever still fails validation
+               └─ crops that region of the page and links the image instead
                │
                ▼
         Result dict: { success, text, device_used, warning, warnings }

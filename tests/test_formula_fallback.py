@@ -93,6 +93,26 @@ class TestReplaceUnrenderableFormulas(unittest.TestCase):
         self.assertEqual(len(self.cropped), 1)
         self.assertEqual(self.cropped[0][0], 7)
 
+    def test_block_truncated_inside_the_match_window_still_matches(self):
+        r"""Caso real do corpus: o reparo cortou "\begin{array} { c c c ... }"
+        no meio da especificacao de colunas. Sobraram 14 caracteres iguais e
+        nenhuma das duas cadeias era prefixo da outra, entao casar por
+        igualdade de prefixo deixava a formula passar sem virar imagem."""
+        md = r"$$\begin{array} { \end{array}}$$"
+        formulas = [{"text": r"\begin{array} { c c c c c c c c c c c c }",
+                     "page": 3, "bbox": (1, 2, 3, 4)}]
+        out = self._run(md, formulas)
+        self.assertIn("p3_formula1.png", out)
+
+    def test_a_different_formula_is_not_matched_by_coincidence(self):
+        """Prefixo curto em comum nao basta: senao qualquer bloco quebrado
+        recortaria a primeira formula parecida da pagina."""
+        md = r"$$\begin{array} { \end{array}}$$"
+        formulas = [{"text": r"\frac { a } { b } = c", "page": 2,
+                     "bbox": (1, 2, 3, 4)}]
+        self.assertEqual(self._run(md, formulas), md)
+        self.assertEqual(self.cropped, [])
+
     def test_block_without_a_matching_item_is_left_alone(self):
         """Sem bbox nao ha o que recortar; melhor LaTeX quebrado do que link
         para imagem que nao existe."""
