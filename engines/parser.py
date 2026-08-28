@@ -352,32 +352,50 @@ def build_pipeline_options(config, resolved_device):
     opts.accelerator_options = AcceleratorOptions(
         device=acc_device,
         num_threads=config.get("num_threads", _SCHEMA["num_threads"]))
-    # lote 1 em tudo: os modelos do Docling estouram memoria em lote maior, e
-    # um bad_alloc mata o processo inteiro
-    opts.layout_batch_size = 1
-    opts.table_batch_size = 1
-    opts.ocr_batch_size = 1
+    # batch configurável via overrides: 1 é seguro (bad_alloc histórico), mas com
+    # 16 GB VRAM (RTX 5060 Ti) dá para testar 2-4 para elevar GPU de 33% → 60%.
+    opts.layout_batch_size = int(config.get("layout_batch_size", 1))
+    opts.table_batch_size = int(config.get("table_batch_size", 1))
+    opts.ocr_batch_size = int(config.get("ocr_batch_size", 1))
+    # chunk_size intra-arquivo: >20p já fatia sequencialmente (parser.py:533)
+    # 20→40 reduz launches do Converter em PDFs 500p
+    opts._extra_chunk_size = int(config.get("chunk_size", 20))
     opts.do_table_structure = True
-    # MEDIDO: ligar o OCR do Docling neste corpus DESTROI o documento — o
-    # Handout 02 caiu de 154 linhas para 4, sem figura nenhuma. A passada de
-    # OCR substitui a camada de texto que o PDF ja tinha. Ficar desligado nao
-    # e preguica: e o unico estado verificado.
-    opts.do_ocr = False
+    # MEDIDO: ligar OCR num PDF que ja tem camada de texto DESTROI o
+    # documento — o Handout 02 caiu de 154 linhas para 4, sem figura
+    # nenhuma, porque a passada de OCR substitui o texto que o PDF ja
+    # tinha. Por isso `ocr` fica False por padrao, e so quem chama decide
+    # ligar (batch.py so liga pra doc sem camada de texto nenhuma — testado
+    # em scan de verdade: conteudo de capitulo sai legivel, so sumario/
+    # indice sai como tabela mal-classificada pelo modelo de layout, sem
+    # flag conhecida que resolva isso).
+    opts.do_ocr = bool(config.get("ocr", False))
+    if opts.do_ocr:
+        from docling.datamodel.pipeline_options import EasyOcrOptions
+        # sem isto o default do Docling e RapidOCR com modelo chines, que
+        # arranca todo acento do PT-BR (medido: "Introdução" -> "Introducao")
+        opts.ocr_options = EasyOcrOptions()
     opts.generate_picture_images = True
-    opts.images_scale = 2.0
+    opts.images_scale = float(config.get("images_scale", 2.0))
     opts.do_formula_enrichment = bool(
         config.get("formula_enrichment", _SCHEMA["formula_enrichment"]))
     return opts
 
 
 def parse_document(file_path, on_event=None, config_override=None,
-                   output_base=None):
+                   output_base=None, converter=None):
     """Converte o documento. Com on_event, transmite log e progresso ao longo
     da execucao; sem ele, o comportamento e identico ao de antes.
 
     `output_base` so entra quando o config nao tem `md_path`: e por onde a
     recursao num PDF extraido para arquivo temporario aponta as imagens para
-    o destino de verdade."""
+    o destino de verdade.
+
+    `converter` permite reusar um DocumentConverter ja construido (pool de
+    workers persistentes): carregar layout/tabela/formula do zero custa
+    ~10s so de import+CUDA por arquivo, e um lote de centenas de arquivos
+    paga isso centenas de vezes a toa. Sem ele, constroi um novo (comportamento
+    de sempre, usado pela GUI que roda 1 arquivo por processo)."""
     def emit(**event):
         if on_event is not None:
             on_event(event)
@@ -403,7 +421,10 @@ def parse_document(file_path, on_event=None, config_override=None,
 
     device_setting = config.get("device", "auto")
 
-    hw_status = get_hardware_status()
+    # use_cache=True: sem isto, cada chamada sondava CUDA num subprocesso
+    # novo (ate 3s) mesmo dentro do mesmo processo worker que ja sabia a
+    # resposta — descoberto rodando o pool de workers persistentes.
+    hw_status = get_hardware_status(use_cache=True)
     cuda_available = hw_status["cuda_available"]
     
     # Resolve physical device
@@ -506,11 +527,12 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                  message="Enriquecimento de formula ativo (LaTeX). Na primeira "
                          "vez o modelo e baixado, e a conversao fica mais lenta.")
         
-        converter = DocumentConverter(
-            format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_opts)
-            }
-        )
+        if converter is None:
+            converter = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_opts)
+                }
+            )
         
         # pelo tipo detectado, nao pela extensao: PDF sem ".pdf" no nome
         # cairia no caminho generico, sem recorte de figura, sem reposicionar
@@ -531,7 +553,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             page_formulas = []
 
             if total_pages > 20:
-                chunk_size = 20
+                chunk_size = getattr(pipeline_opts, "_extra_chunk_size", 20)
                 markdown_chunks = []
                 running_figure_index = 1
                 for start in range(1, total_pages + 1, chunk_size):

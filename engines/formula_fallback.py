@@ -181,6 +181,68 @@ def replace_unrenderable_formulas(md_text, formulas, pdf_path, img_subdir,
     return _LATEX_BLOCK.sub(fix, md_text)
 
 
+_FORMULA_SYMBOLS = "=∫√Σ∑±×÷≤≥≈∞∂∆αβγθλμπσΩ"
+# ponytail: heuristica por simbolo no texto embutido, nao visual. Teto: PDF
+# escaneado sem camada de texto sempre da False (mas OCR ja fica desligado
+# nesses mesmos casos, entao formula nao faria diferenca de qualquer jeito).
+# Falso positivo (planilha cheia de "=") custa so o load do modelo 1x por
+# worker, nao por pagina — barato de sobra.
+_MIN_SAMPLE_CHARS = 200
+_MIN_SYMBOL_HITS = 3
+
+
+def likely_has_formulas(pdf_path, sample_pages=15):
+    """Estimativa barata (sem GPU) de se o PDF tem formula matematica.
+
+    Decide se vale a pena pagar o carregamento do modelo de formula: ele
+    custa VRAM e uma passada autoregressiva por elemento, mesmo em documento
+    sem formula nenhuma, se `do_formula_enrichment` estiver ligado sem
+    condicao. Amostra as primeiras paginas em vez do documento inteiro —
+    suficiente pra decidir, e nao acrescenta o custo de abrir tudo.
+    """
+    try:
+        import pypdfium2 as pdfium
+
+        document = pdfium.PdfDocument(pdf_path)
+        try:
+            total_chars = 0
+            hits = 0
+            for index in range(min(len(document), sample_pages)):
+                text = document[index].get_textpage().get_text_range()
+                total_chars += len(text)
+                hits += sum(text.count(symbol) for symbol in _FORMULA_SYMBOLS)
+        finally:
+            document.close()
+    except Exception:
+        return False
+
+    if total_chars < _MIN_SAMPLE_CHARS:
+        # sem camada de texto (scan) ou paginas praticamente vazias: nao da
+        # pra saber, e o do_ocr=False do corpus ja mata o formula de qualquer
+        # jeito nesse caso
+        return False
+    return hits >= _MIN_SYMBOL_HITS
+
+
+def likely_is_scanned(pdf_path, sample_pages=15):
+    """True se o PDF nao tem camada de texto (imagem pura, precisa de OCR
+    pra sair com algum texto). Mesma amostragem de `likely_has_formulas`,
+    limiar bem menor: aqui so importa "tem texto nenhum" ou nao."""
+    try:
+        import pypdfium2 as pdfium
+
+        document = pdfium.PdfDocument(pdf_path)
+        try:
+            total_chars = 0
+            for index in range(min(len(document), sample_pages)):
+                total_chars += len(document[index].get_textpage().get_text_range())
+        finally:
+            document.close()
+    except Exception:
+        return False
+    return total_chars < _MIN_SAMPLE_CHARS
+
+
 def collect_formulas(doc):
     """Extrai (latex, pagina, bbox) de cada formula do documento Docling.
 

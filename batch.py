@@ -27,6 +27,10 @@ from config_schema import detect_kind
 # Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
 DEFAULT_TIMEOUT_S = 1800
 
+# sentinela: "decide por arquivo" em vez de True/False fixo pro lote inteiro
+FORMULA_AUTO = "auto"
+OCR_AUTO = "auto"
+
 
 def _run_one(path, on_event=None, config_override=None,
              timeout=DEFAULT_TIMEOUT_S):
@@ -84,8 +88,30 @@ def _destination(path, root, target_dir):
     return os.path.join(base, relative)
 
 
+def _resolve_formula_flag(cfg, path):
+    """`formula_enrichment` do cfg vira bool por arquivo. FORMULA_AUTO chama
+    a heuristica; qualquer outra coisa (True/False explicito, ou ausente)
+    passa direto — comportamento de sempre para quem nao pediu auto."""
+    value = cfg.get("formula_enrichment", FORMULA_AUTO)
+    if value != FORMULA_AUTO:
+        return value
+    from engines.formula_fallback import likely_has_formulas
+    return likely_has_formulas(path)
+
+
+def _resolve_ocr_flag(cfg, path):
+    """`ocr` do cfg vira bool por arquivo. OCR_AUTO liga so pra doc sem
+    camada de texto (scan puro) -- ligar num PDF que ja tem texto DESTROI o
+    documento (comentario em engines/parser.py:build_pipeline_options)."""
+    value = cfg.get("ocr", OCR_AUTO)
+    if value != OCR_AUTO:
+        return value
+    from engines.formula_fallback import likely_is_scanned
+    return likely_is_scanned(path)
+
+
 def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
-                  timeout=DEFAULT_TIMEOUT_S):
+                  timeout=DEFAULT_TIMEOUT_S, workers=None):
     """Converte cada caminho para Markdown. Devolve uma lista de dicts com
     `input`, `success`, `output` e `error`.
 
@@ -94,6 +120,13 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
 
     Falha de um arquivo nao interrompe os demais: num lote grande, um
     bad_alloc na pagina 300 de um documento nao pode custar o resto.
+
+    `workers=None` (default) mantem o comportamento de sempre: um subprocesso
+    novo por arquivo (`_run_one`), maximo isolamento, maximo cold-start. Com
+    `workers=N`, usa `_convert_pooled`: N processos persistentes que reusam os
+    modelos ja carregados entre arquivos — troca isolamento por-arquivo por
+    isolamento por-worker (ainda sobrevive a crash, so perde o arquivo que
+    estava em voo, nao o lote inteiro).
     """
     cfg = config_schema.load_config()
     if overrides:
@@ -125,6 +158,26 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
               "batch_total": total, "success": entry["success"],
               "output": entry["output"], "error": entry["error"]})
 
+    def write_output(path, index, destination, outcome):
+        """.md em disco a partir do outcome de um worker; devolve o entry
+        pronto pra `finish`. Compartilhado pelos dois caminhos (legado e
+        pool) pra nao duplicar a logica de escrita."""
+        if not outcome.get("success"):
+            return {"input": path, "success": False, "output": None,
+                   "error": outcome.get("error") or "Falha sem mensagem"}
+        target = os.path.join(
+            destination, os.path.splitext(os.path.basename(path))[0] + ".md")
+        try:
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(outcome.get("text") or "")
+        except OSError as error:
+            return {"input": path, "success": False, "output": None,
+                   "error": f"Erro ao salvar {target}: {error}"}
+        return {"input": path, "success": True, "output": target, "error": None}
+
+    # valida e resolve destino ANTES de decidir o caminho de execucao: o pool
+    # so quer receber arquivo que ja se sabe que vai rodar
+    runnable = []
     for index, (path, root) in enumerate(entries, start=1):
         emit({"type": "file_start", "file": path, "index": index,
               "batch_total": total})
@@ -143,6 +196,26 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                          f"{extension or '(sem extensao)'}"})
             continue
 
+        # o destino precisa existir ANTES da conversao: o worker deriva de
+        # md_path a pasta onde grava as imagens recortadas
+        destination = _destination(path, root, target_dir)
+        os.makedirs(destination, exist_ok=True)
+        file_cfg = dict(cfg, md_path=destination,
+                        formula_enrichment=_resolve_formula_flag(cfg, path),
+                        ocr=_resolve_ocr_flag(cfg, path))
+        runnable.append((path, index, destination, file_cfg))
+
+    if not runnable:
+        return results
+
+    if workers:
+        pooled = _convert_pooled(runnable, workers=workers, timeout=timeout,
+                                 emit=emit, total=total)
+        for path, index, destination, outcome in pooled:
+            finish(path, index, write_output(path, index, destination, outcome))
+        return results
+
+    for path, index, destination, file_cfg in runnable:
         def tag(event, _path=path, _index=index):
             """Carimba de quem e o evento: um progresso 20/60 no meio de um
             lote de 40 arquivos, sozinho, nao diz nada.
@@ -153,35 +226,145 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
             emit({**event, "file": _path, "index": _index,
                   "batch_total": total})
 
-        # o destino precisa existir ANTES da conversao: o worker deriva de
-        # md_path a pasta onde grava as imagens recortadas
-        destination = _destination(path, root, target_dir)
-        os.makedirs(destination, exist_ok=True)
-        file_cfg = dict(cfg, md_path=destination)
-
         outcome = _run_one(path, on_event=tag, config_override=file_cfg,
                            timeout=timeout)
-        if not outcome.get("success"):
-            finish(path, index, {
-                "input": path, "success": False, "output": None,
-                "error": outcome.get("error") or "Falha sem mensagem"})
-            continue
-
-        target = os.path.join(
-            destination, os.path.splitext(os.path.basename(path))[0] + ".md")
-        try:
-            with open(target, "w", encoding="utf-8") as handle:
-                handle.write(outcome.get("text") or "")
-        except OSError as error:
-            # preserva a mensagem real do sistema de arquivos
-            finish(path, index, {
-                "input": path, "success": False, "output": None,
-                "error": f"Erro ao salvar {target}: {error}"})
-            continue
-
-        finish(path, index, {"input": path, "success": True,
-                             "output": target, "error": None})
+        finish(path, index, write_output(path, index, destination, outcome))
     return results
+
+
+def _pool_worker(task_queue, result_queue, worker_id):
+    """Processo persistente: consome (path, index, destination, file_cfg) da
+    fila ate receber None (pilula de veneno). Mantem ate 4 DocumentConverter
+    (combinacao formula/ocr on-off) vivos entre arquivos — e o que elimina o
+    cold-start de ~10s por arquivo medido no benchmark."""
+    import queue as _queue_mod
+
+    from docling.datamodel.base_models import InputFormat
+    from docling.document_converter import DocumentConverter, PdfFormatOption
+
+    from engines.parser import build_pipeline_options, get_hardware_status, parse_document
+
+    hw = get_hardware_status(use_cache=True)
+    resolved_device = "cuda" if hw["cuda_available"] else "cpu"
+
+    converters = {}
+
+    def get_converter(use_formula, use_ocr):
+        key = (bool(use_formula), bool(use_ocr))
+        if key not in converters:
+            opts = build_pipeline_options(
+                dict(formula_enrichment=key[0], ocr=key[1]), resolved_device)
+            converters[key] = DocumentConverter(
+                format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
+        return converters[key]
+
+    while True:
+        try:
+            task = task_queue.get()
+        except (EOFError, OSError):
+            return
+        if task is None:
+            return
+        path, index, destination, file_cfg = task
+        result_queue.put({"type": "file_taken", "index": index, "worker": worker_id})
+
+        def tag(event, _index=index):
+            result_queue.put({**event, "index": _index, "worker": worker_id})
+
+        try:
+            conv = get_converter(file_cfg.get("formula_enrichment"), file_cfg.get("ocr"))
+            outcome = parse_document(path, on_event=tag,
+                                     config_override=file_cfg, converter=conv)
+        except Exception as error:
+            outcome = {"success": False, "error": f"Worker crashed: {error}"}
+        result_queue.put({"type": "file_result", "index": index, "outcome": outcome})
+
+
+def _convert_pooled(runnable, workers, timeout, emit, total):
+    """Distribui `runnable` entre N processos persistentes e devolve
+    `(path, index, destination, outcome)` na ordem de conclusao.
+
+    Sobrevive a worker morto: se o processo que estava com um arquivo em maos
+    morre (segfault/OOM do Docling — o motivo original do isolamento), esse
+    arquivo vira falha e um worker novo sobe pra continuar o resto da fila.
+    Nao tenta de novo o arquivo que matou o worker: falha registrada e segue.
+    """
+    import queue as queue_mod
+    import time
+    from multiprocessing import Process, Queue
+
+    by_index = {index: (path, index, destination, file_cfg)
+               for path, index, destination, file_cfg in runnable}
+    task_queue = Queue()
+    for item in runnable:
+        task_queue.put(item)
+
+    result_queue = Queue()
+    processes = {}
+    in_flight = {}  # worker_id -> index atualmente em processamento
+
+    def spawn(worker_id):
+        proc = Process(target=_pool_worker, args=(task_queue, result_queue, worker_id),
+                       daemon=True)
+        proc.start()
+        processes[worker_id] = proc
+
+    for worker_id in range(workers):
+        spawn(worker_id)
+        task_queue.put(None)  # uma pilula por worker: para quando a fila esvaziar
+
+    done = {}
+    last_progress = time.time()
+    while len(done) < len(by_index):
+        try:
+            event = result_queue.get(timeout=2.0)
+        except queue_mod.Empty:
+            # nenhum evento em 2s: confere se algum worker morreu com
+            # arquivo em maos (crash de verdade, nao so demora)
+            for worker_id, index in list(in_flight.items()):
+                proc = processes.get(worker_id)
+                if proc is not None and not proc.is_alive():
+                    path, idx, destination, _ = by_index[index]
+                    done[index] = (path, idx, destination,
+                                   {"success": False,
+                                    "error": f"Worker morreu processando este arquivo "
+                                             f"(exitcode {proc.exitcode})"})
+                    del in_flight[worker_id]
+                    spawn(worker_id)  # resto da fila ainda precisa desse worker
+            if time.time() - last_progress > timeout:
+                # nenhum progresso durante um timeout inteiro: desiste de
+                # tudo que ainda nao terminou (em voo ou nem comecado) sem
+                # travar o chamador pra sempre
+                for index in by_index:
+                    if index not in done:
+                        path, idx, destination, _ = by_index[index]
+                        done[index] = (path, idx, destination,
+                                       {"success": False,
+                                        "error": f"Tempo esgotado apos {timeout}s"})
+                break
+            continue
+
+        last_progress = time.time()
+        kind = event.get("type")
+        if kind == "file_taken":
+            in_flight[event["worker"]] = event["index"]
+        elif kind == "file_result":
+            index = event["index"]
+            path, idx, destination, _ = by_index[index]
+            done[index] = (path, idx, destination, event["outcome"])
+            in_flight.pop(event.get("worker"), None)
+            in_flight = {w: i for w, i in in_flight.items() if i != index}
+        else:
+            index = event.get("index")
+            path = by_index[index][0] if index in by_index else None
+            emit({**event, "file": path, "batch_total": total})
+
+    for proc in processes.values():
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(5)
+
+    return [done[index] for index in sorted(done)]
 
 
 def expand_inputs(patterns):
@@ -234,7 +417,25 @@ def main(argv=None, stdout=None, stderr=None):
     parser.add_argument("--progress-file", dest="progress_file",
                         help="grava os eventos NDJSON neste arquivo; fluxo "
                              "limpo, sem a barra do Docling no meio")
-    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S,
+                        help="segundos sem progresso antes de desistir do "
+                             "que sobrou (por arquivo sem --workers, do lote "
+                             "todo com --workers)")
+    parser.add_argument("--workers", type=int, default=2,
+                        help="processos persistentes que reusam os modelos "
+                             "carregados entre arquivos (elimina o cold-start "
+                             "por arquivo). 0 volta ao subprocesso-por-arquivo "
+                             "de sempre, maximo isolamento")
+    parser.add_argument("--formula", choices=["auto", "on", "off"], default="auto",
+                        help="enriquecimento de formula (LaTeX). 'auto' (default) "
+                             "so ativa por arquivo quando o texto sugere formula "
+                             "matematica; 'on'/'off' fixa pro lote inteiro")
+    parser.add_argument("--ocr", choices=["auto", "on", "off"], default="auto",
+                        help="OCR pra doc sem camada de texto (scan). 'auto' "
+                             "(default) so liga por arquivo quando o PDF nao "
+                             "tem texto nenhum -- ligar num PDF que ja tem "
+                             "texto destroi o documento. 'on'/'off' fixa pro "
+                             "lote inteiro")
     args = parser.parse_args(argv)
 
     paths = expand_inputs(args.inputs)
@@ -246,6 +447,9 @@ def main(argv=None, stdout=None, stderr=None):
     overrides = {
         "device": args.device,
         "num_threads": args.threads,
+        "formula_enrichment": {"auto": FORMULA_AUTO, "on": True,
+                               "off": False}[args.formula],
+        "ocr": {"auto": OCR_AUTO, "on": True, "off": False}[args.ocr],
     }
 
     def stream_ndjson(event):
@@ -280,7 +484,8 @@ def main(argv=None, stdout=None, stderr=None):
 
     try:
         results = convert_batch(paths, md_dir=args.md_dir, on_event=listener,
-                                overrides=overrides, timeout=args.timeout)
+                                overrides=overrides, timeout=args.timeout,
+                                workers=args.workers or None)
     finally:
         if progress_handle is not None:
             progress_handle.close()
