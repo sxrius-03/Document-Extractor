@@ -17,6 +17,8 @@ import re
 import sys
 from collections import defaultdict
 
+from engines.formula_fallback import is_renderable
+
 # Cada entrada e uma CLASSE de defeito, com a causa no nome. Regex None quer
 # dizer que a checagem e estrutural e mora em `_structural_findings`.
 CHECKS = [
@@ -40,6 +42,8 @@ CHECKS = [
      "texto devolvido letra por letra dentro da formula"),
     ("delimitador-sem-par", None,
      "chave, \\left ou \\begin sem fechamento: o KaTeX aborta o bloco"),
+    ("latex-nao-renderiza", None,
+     "bloco que nao vira MathML: deveria ter virado imagem no lugar"),
     ("imagem-inexistente", None,
      "link apontando para figura que nao esta em disco"),
 ]
@@ -70,6 +74,11 @@ def _structural_findings(path, text):
             if pattern.search(body):
                 yield "latex-repetido", body[:70]
                 break
+
+        # a checagem final: quem manda no que renderiza e a gramatica, nao a
+        # contagem de chaves. O que reprova aqui era para ter virado imagem.
+        if not is_renderable(match.group(1)):
+            yield "latex-nao-renderiza", match.group(1)[:70]
 
         pairs = [("chaves", body.count("{"), body.count("}")),
                  ("left/right", len(_LEFT.findall(body)),

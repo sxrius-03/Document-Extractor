@@ -474,6 +474,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             inject_figures,
             clean_markdown,
         )
+        from engines.formula_fallback import (
+            collect_formulas, replace_unrenderable_formulas,
+        )
         
         # Path configuration resolution. As imagens nao tem seletor proprio:
         # nascem sempre numa subpasta do destino do Markdown.
@@ -515,6 +518,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             pdf_doc.close()
             
             # Use chunked page extraction for large PDFs (> 20 pages) to avoid std::bad_alloc OOM
+            # as formulas de todos os pedacos entram numa lista so: o
+            # fallback roda no fim, sobre o Markdown ja reparado e inteiro
+            page_formulas = []
+
             if total_pages > 20:
                 chunk_size = 20
                 markdown_chunks = []
@@ -537,6 +544,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     )
                     running_figure_index += fig_count
                     
+                    page_formulas.extend(collect_formulas(doc_chunk))
                     chunk_md = doc_chunk.export_to_markdown()
                     chunk_md = inject_figures(chunk_md, figures)
                     markdown_chunks.append(chunk_md)
@@ -560,6 +568,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     rel_img_dir=rel_img_dir
                 )
                 
+                page_formulas.extend(collect_formulas(doc))
                 extracted_markdown = doc.export_to_markdown()
                 extracted_markdown = inject_figures(extracted_markdown, figures)
 
@@ -569,6 +578,12 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             # contrario ("a = 1" onde o documento diz "a != 1")
             extracted_markdown = _restore_negations_from_pdf(
                 extracted_markdown, file_path, emit)
+            # ultimo recurso, depois dos reparos: o que ainda nao valida vira
+            # imagem da propria pagina, porque LaTeX invalido no .md so
+            # entrega um erro de KaTeX a quem le
+            extracted_markdown = replace_unrenderable_formulas(
+                extracted_markdown, page_formulas, pdf_path=file_path,
+                img_subdir=img_subdir, rel_img_dir=rel_img_dir, emit=emit)
         else:
             from docling_core.types.doc.document import ImageRefMode
             result = converter.convert(file_path)
