@@ -210,6 +210,51 @@ class TestConvertBatch(unittest.TestCase):
             self.assertIn("Incidência", f.read())
 
 
+class TestResume(unittest.TestCase):
+    """`resume=True` pula o que ja converteu com sucesso e a fonte nao mudou."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_resume_")
+        self.src = tempfile.mkdtemp(prefix="de_resume_src_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(shutil.rmtree, self.src, True)
+
+    def _pdf(self, name):
+        path = os.path.join(self.src, name)
+        with io.open(path, "wb") as handle:
+            handle.write(b"%PDF-1.7\n")
+        return path
+
+    def test_second_run_skips_the_already_converted_file(self):
+        path = self._pdf("a.pdf")
+        calls = []
+        with patch.object(batch, "_run_one",
+                          side_effect=lambda p, **k: calls.append(p) or
+                          {"success": True, "text": "# a"}):
+            batch.convert_batch([path], md_dir=self.dir, resume=True)
+            batch.convert_batch([path], md_dir=self.dir, resume=True)
+        self.assertEqual(calls, [path])
+
+    def test_editing_the_source_forces_reconversion(self):
+        path = self._pdf("a.pdf")
+        calls = []
+        with patch.object(batch, "_run_one",
+                          side_effect=lambda p, **k: calls.append(p) or
+                          {"success": True, "text": "# a"}):
+            batch.convert_batch([path], md_dir=self.dir, resume=True)
+            os.utime(path, (0, __import__("time").time() + 10))
+            batch.convert_batch([path], md_dir=self.dir, resume=True)
+        self.assertEqual(calls, [path, path])
+
+    def test_without_resume_nothing_is_skipped_or_logged(self):
+        path = self._pdf("a.pdf")
+        with patch.object(batch, "_run_one",
+                          return_value={"success": True, "text": "# a"}):
+            batch.convert_batch([path], md_dir=self.dir)
+            batch.convert_batch([path], md_dir=self.dir)
+        self.assertNotIn(".conversion_log.ndjson", os.listdir(self.dir))
+
+
 class TestCli(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="de_cli_")

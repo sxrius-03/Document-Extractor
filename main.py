@@ -3,11 +3,14 @@ import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
-    QScrollArea, QProgressBar, QPushButton, QFileDialog,
+    QScrollArea, QProgressBar, QPushButton, QFileDialog, QCheckBox,
 )
 from PyQt6.QtGui import QIcon
 
-from batch import _destination, expand_inputs
+from batch import (
+    _already_converted, _destination, _load_resume_log, _record_conversion,
+    _resume_log_path, expand_inputs,
+)
 from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
@@ -73,10 +76,14 @@ class MainWindow(QMainWindow):
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel_processing)
 
+        self.chk_resume = QCheckBox("Retomar (pular ja convertidos)")
+        self.chk_resume.setChecked(True)
+
         # os botoes ficam na largura natural, alinhados a direita: em largura
         # total o ambar dominaria a tela em vez de marcar uma acao
         actions = QHBoxLayout()
         actions.addWidget(self.btn_add_folder)
+        actions.addWidget(self.chk_resume)
         actions.addStretch(1)
         actions.addWidget(self.btn_cancel)
         actions.addWidget(self.btn_process)
@@ -87,11 +94,20 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.log_console, 3)
 
         self._current_row = None
+        # (raiz do destino, log carregado) -- recarrega so quando a raiz muda,
+        # nao a cada linha da fila
+        self._resume_cache = (None, {})
 
         self.runner = ExtractionRunner(self)
         self.runner.event_received.connect(self._on_event)
         self.runner.finished.connect(self._on_finished)
         return self.right_panel
+
+    def closeEvent(self, event):
+        """Sem isto o worker persistente (pipeline.ExtractionRunner) fica
+        orfao quando a janela fecha, travando VRAM."""
+        self.runner.shutdown()
+        super().closeEvent(event)
 
     def add_folder(self):
         """Enfileira uma pasta inteira, subpastas incluidas.
@@ -132,6 +148,19 @@ class MainWindow(QMainWindow):
         # um arquivo que falhou nao interrompe a fila: o proximo segue
         self._start_next()
 
+    def _resume_done_log(self, target_dir):
+        """Log de conversoes bem-sucedidas na raiz do destino, cacheado
+        enquanto a raiz nao muda -- sem isto, uma fila de milhares de linhas
+        reabriria o arquivo de log uma vez por linha."""
+        if not target_dir:
+            return {}
+        cached_dir, cached_log = self._resume_cache
+        if cached_dir == target_dir:
+            return cached_log
+        done = _load_resume_log(_resume_log_path(target_dir))
+        self._resume_cache = (target_dir, done)
+        return done
+
     def _target_dir(self, source_path):
         """Pasta de destino deste arquivo.
 
@@ -171,6 +200,11 @@ class MainWindow(QMainWindow):
         self.log_console.append_event({
             "type": "log", "level": "info", "message": f"Salvo em {target}"})
 
+        base = load_merged_config()["md_path"]
+        if base and self.chk_resume.isChecked():
+            _record_conversion(_resume_log_path(base), source_path)
+            self._resume_cache = (None, {})  # log mudou, cache invalida
+
     def process_queue(self):
         """Processa a fila do inicio, um arquivo por vez.
 
@@ -203,9 +237,23 @@ class MainWindow(QMainWindow):
         self.btn_cancel.setEnabled(running)
 
     def _start_next(self):
-        """Dispara a proxima linha ainda em 'Queued'. Sem nenhuma, para."""
+        """Dispara a proxima linha ainda em 'Queued'. Sem nenhuma, para.
+
+        Com o checkbox de retomada marcado, linha cuja fonte ja convertida
+        com sucesso (e sem mudanca desde entao) vira 'Done' sem rodar nada --
+        so avanca pra proxima, no mesmo laco.
+        """
+        target_dir = load_merged_config()["md_path"]
+        done_log = (self._resume_done_log(target_dir)
+                   if self.chk_resume.isChecked() else {})
         for row, path in enumerate(self.queue_table.file_paths()):
             if self.queue_table.item(row, 1).text() != "Queued":
+                continue
+            if done_log and _already_converted(done_log, path):
+                self.queue_table.set_status(row, "Done")
+                self.log_console.append_event({
+                    "type": "log", "level": "info",
+                    "message": f"Pulado (ja convertido): {path}"})
                 continue
             self._current_row = row
             self.queue_table.set_status(row, "Running")

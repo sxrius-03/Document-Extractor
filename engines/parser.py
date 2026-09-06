@@ -1,7 +1,38 @@
+import logging
 import os
 import json
 import subprocess
 import sys
+import warnings
+
+# Vars de ambiente ANTES de qualquer import pesado: e a forma oficial do HF
+# de suprimir avisos "advisory" (o de tied weights e um deles) -- setLevel
+# depois que a lib ja importou perde pra configuracao interna dela.
+os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
+
+
+def silence_third_party_noise():
+    """Avisos cosmeticos de transformers/torch: o modelo de formula
+    (CodeFormula) do Docling chama generate() internamente, e essas
+    mensagens nao apontam bug nosso.
+
+    Chamada duas vezes de proposito -- aqui no import do modulo E de novo
+    logo antes de construir o `DocumentConverter` (`build_pipeline_options`
+    e `batch._pool_worker.get_converter`): bibliotecas de ML costumam
+    resetar o proprio nivel de log quando terminam de importar, o que
+    apagaria uma configuracao feita so uma vez no topo do arquivo.
+    """
+    logging.getLogger("transformers").setLevel(logging.ERROR)
+    logging.getLogger("torch").setLevel(logging.ERROR)
+    warnings.filterwarnings("ignore", message=r".*triton not found.*")
+    warnings.filterwarnings(
+        "ignore",
+        message=r".*generation_config.*together with generation-related arguments.*")
+    warnings.filterwarnings("ignore", message=r".*tie_word_embeddings.*")
+
+
+silence_third_party_noise()
 
 # Lazy loading utilities
 _DOCLING_AVAILABLE = None
@@ -339,7 +370,14 @@ def build_pipeline_options(config, resolved_device):
     Separado de `parse_document` para ser testavel sem converter documento
     nenhum: e aqui que uma opcao esquecida vira material de matematica sem
     equacao ("<!-- formula-not-decoded -->" no lugar de cada formula).
+
+    Ponto unico antes de montar o `DocumentConverter`, chamado tanto pelo
+    caminho legado quanto pelo `_pool_worker` -- reaplica o silenciamento de
+    ruido do transformers/torch (`silence_third_party_noise`) porque o
+    import do proprio docling/transformers, que acontece so agora, pode
+    resetar o nivel de log configurado no topo do modulo.
     """
+    silence_third_party_noise()
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.datamodel.accelerator_options import (
         AcceleratorDevice, AcceleratorOptions,
@@ -533,7 +571,11 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_opts)
                 }
             )
-        
+        # de novo, agora com docling/transformers ja importados de verdade:
+        # o import completo da lib e que costuma resetar o nivel de log dela
+        # mesma, apagando o que setamos antes dela existir
+        silence_third_party_noise()
+
         # pelo tipo detectado, nao pela extensao: PDF sem ".pdf" no nome
         # cairia no caminho generico, sem recorte de figura, sem reposicionar
         # o "diferente" e sem o fallback de formula
