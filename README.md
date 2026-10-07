@@ -1,11 +1,20 @@
 # Document Extractor
 
 
-A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`) and Samsung Notes (`.sdocx`, `.spd`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
+A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`) and Samsung Notes (`.sdocx`, `.spd`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
+
+## CLI / agentes (sem GUI)
+
+```bash
+python -m batch "C:/docs/*.pdf" --out C:/saida --json
+python -m batch "C:/materiais/Calculo I" --out "C:/saida/Calculo I"
+```
+
+Saída JSON no stdout, progresso NDJSON em `--progress`/`--progress-file`, códigos de saída `0/1/2`. Contrato completo em [Batch API](docs/BATCH-API.md).
 
 ## Features
 
-- **Multi-format support** — PDF, DOCX, PPTX, XLSX
+- **Multi-format support** — PDF, DOCX, PPTX, Samsung Notes
 - **Whole folders in, same tree out** — drop a folder (or pass one to the CLI) and every supported file inside it, subfolders included, is converted into a mirrored output tree
 - **Formulas as LaTeX** — equations come out as `$$...$$` instead of being dropped
 - **LaTeX accents repaired** — PDFs that store accents as separate glyphs ("fun¸ c˜ oes") are recomposed into real words ("funções")
@@ -40,6 +49,8 @@ python main.py
 ```
 Document-Extractor/
 ├── main.py               # PyQt6 desktop entry point
+├── batch.py              # Headless CLI/API entry point
+├── config_schema.py      # Shared config + format detection
 ├── config.json           # User configuration (device, output paths)
 ├── requirements.txt      # Pinned Python dependencies
 ├── engines/
@@ -68,6 +79,7 @@ Runtime behavior is controlled via `config.json`:
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — system design and component relationships
+- [Batch API](docs/BATCH-API.md) — headless CLI/API for agents and scripts
 - [Getting Started](docs/GETTING-STARTED.md) — installation and first run
 - [Development](docs/DEVELOPMENT.md) — developer setup and contribution guide
 - [Testing](docs/TESTING.md) — running and writing tests
