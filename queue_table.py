@@ -77,6 +77,7 @@ class QueueTable(QTableWidget):
         self.setColumnHidden(2, True)
         self._paths = []
         self._roots = {}
+        self._flow = FLOW_MD
 
     # ------------------------------------------------------------ empty state
 
@@ -84,8 +85,9 @@ class QueueTable(QTableWidget):
         """Troca a mensagem do vazio e mostra a coluna Motor so no fluxo docx.
 
         Os itens da fila ficam: trocar de fluxo nao apaga o que ja foi
-        enfileirado.
+        enfileirado. Guarda o fluxo tambem para o drop filtrar por ele.
         """
+        self._flow = flow
         is_docx = flow == FLOW_DOCX
         self.EMPTY_MESSAGE = self.EMPTY_MESSAGE_DOCX if is_docx else type(self).EMPTY_MESSAGE
         self.setColumnHidden(2, not is_docx)
@@ -128,7 +130,7 @@ class QueueTable(QTableWidget):
             event.ignore()
 
     def dropEvent(self, event):
-        paths = supported_paths(event.mimeData().urls())
+        paths = supported_paths(event.mimeData().urls(), self._flow)
         if not paths:
             event.ignore()
             return

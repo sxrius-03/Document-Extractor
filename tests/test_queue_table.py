@@ -1,9 +1,10 @@
 import os
 import unittest
+import zipfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QMimeData, QUrl
 from PyQt6.QtWidgets import QApplication
 
 from queue_table import QueueTable, supported_paths
@@ -141,6 +142,52 @@ class TestFlowFiltering(unittest.TestCase):
         self.assertEqual(len(supported_paths(png, flow=FLOW_DOCX)), 1)
         pptx = [QUrl.fromLocalFile("C:/docs/slides.pptx")]
         self.assertEqual(supported_paths(pptx, flow=FLOW_DOCX), [])
+
+
+class TestDropFollowsFlow(unittest.TestCase):
+    """Soltar arquivo na fila respeita o fluxo ativo, como o botao faz."""
+
+    def setUp(self):
+        import shutil, tempfile
+        self.tmp = tempfile.mkdtemp(prefix="de_dropflow_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.png = os.path.join(self.tmp, "scan.png")
+        with open(self.png, "wb") as handle:
+            handle.write(b"\x89PNG\r\n\x1a\n" + b"0" * 8)
+        self.pptx = os.path.join(self.tmp, "slides.pptx")
+        with zipfile.ZipFile(self.pptx, "w") as archive:
+            archive.writestr("ppt/presentation.xml", "<x/>")
+        self.table = QueueTable()
+
+    def _drop(self, *paths):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(path) for path in paths])
+
+        class FakeDropEvent:
+            def mimeData(self):
+                return mime
+
+            def acceptProposedAction(self):
+                pass
+
+            def ignore(self):
+                pass
+
+        self.table.dropEvent(FakeDropEvent())
+
+    def test_png_drop_is_accepted_in_docx_flow(self):
+        self.table.set_flow(FLOW_DOCX)
+        self._drop(self.png)
+        self.assertEqual(self.table.rowCount(), 1)
+
+    def test_pptx_drop_is_ignored_in_docx_flow(self):
+        self.table.set_flow(FLOW_DOCX)
+        self._drop(self.pptx)
+        self.assertEqual(self.table.rowCount(), 0)
+
+    def test_png_drop_is_ignored_in_md_flow(self):
+        self._drop(self.png)
+        self.assertEqual(self.table.rowCount(), 0)
 
 
 class TestFlowSwitch(unittest.TestCase):
