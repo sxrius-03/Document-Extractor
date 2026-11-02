@@ -279,6 +279,13 @@ class TestConvertToDocx(unittest.TestCase):
         self.assertEqual(os.listdir(self.dir), ["saida.docx"])
         self.assertIn({"type": "engine", "engine": "layout"}, self.events)
 
+    def test_layout_log_names_final_target_not_temp(self):
+        target = os.path.join(self.dir, "saida.docx")
+        self._convert(SAMPLE_PDF, target)
+        concluido = [e["message"] for e in self.events
+                     if e.get("type") == "log" and "Layout concluido" in e.get("message", "")]
+        self.assertEqual(concluido, ["Layout concluido: saida.docx"])
+
     def test_encrypted_pdf_fails_with_message_and_does_not_raise(self):
         """Review Focus 1: PDF protegido por senha nao derruba o lote."""
         import fitz
@@ -355,3 +362,4 @@ class TestConvertToDocx(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

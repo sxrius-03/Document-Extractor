@@ -69,8 +69,9 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         column = QVBoxLayout(central)
-        column.addWidget(self._build_flow_bar())
-        column.addWidget(self.splitter)
+        # a barra fica na altura natural; so o splitter recebe o espaco extra
+        column.addWidget(self._build_flow_bar(), 0)
+        column.addWidget(self.splitter, 1)
         self.setCentralWidget(central)
         self.set_flow(FLOW_MD)
 

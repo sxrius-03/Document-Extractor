@@ -58,8 +58,11 @@ def route_for(path):
     return ROUTE_LAYOUT
 
 
-def convert_layout(src, dest, emit):
-    """Converte PDF digital em DOCX preservando layout. Levanta em falha."""
+def convert_layout(src, dest, emit, label=None):
+    """Converte PDF digital em DOCX preservando layout. Levanta em falha.
+
+    `label` e o nome final do arquivo para o log: `dest` pode ser o temporario.
+    """
     from pdf2docx import Converter
 
     emit(type="log", level="info", message=f"Layout: {os.path.basename(src)}")
@@ -68,7 +71,7 @@ def convert_layout(src, dest, emit):
         converter.convert(dest)
     finally:
         converter.close()
-    emit(type="log", level="info", message=f"Layout concluido: {os.path.basename(dest)}")
+    emit(type="log", level="info", message=f"Layout concluido: {os.path.basename(label or dest)}")
 
 
 def _append_table(word, item, emit):
@@ -248,7 +251,7 @@ def convert_to_docx(src, target, cfg, emit, converter=None):
                                        prefix=".docx-", suffix=".tmp")
         os.close(handle)
         if route == ROUTE_LAYOUT:
-            convert_layout(src, tmp, tracked)
+            convert_layout(src, tmp, tracked, label=target)
         else:
             convert_with_docling(src, cfg, tracked, converter=converter).save(tmp)
         os.replace(tmp, target)

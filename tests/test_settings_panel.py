@@ -184,3 +184,19 @@ class TestFlowAwarePanel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFlowPanelWidth(unittest.TestCase):
+    """Painel do fluxo docx nao pode ser mais largo que o do md: a coluna
+    esquerda tem ~40% da janela e o excesso vira scroll horizontal cortando
+    botoes (Browse, Threads)."""
+
+    def test_docx_flow_min_width_fits_md_flow(self):
+        from config_schema import FLOW_DOCX, FLOW_MD
+
+        panel = SettingsPanel()
+        panel.set_flow(FLOW_MD)
+        md_width = panel.minimumSizeHint().width()
+        panel.set_flow(FLOW_DOCX)
+        docx_width = panel.minimumSizeHint().width()
+        self.assertLessEqual(docx_width, md_width + 16)

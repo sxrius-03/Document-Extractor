@@ -393,3 +393,20 @@ class TestFlowSwitch(unittest.TestCase):
         self.assertEqual(
             glob.glob(os.path.join(self.tmp, "**", "*.md"), recursive=True), [])
         self.assertIn("Salvo em", self.window.log_console.toPlainText())
+
+
+class TestFlowBarStretch(unittest.TestCase):
+    def test_flow_bar_keeps_its_natural_height_when_window_grows(self):
+        from config_schema import FLOW_DOCX
+
+        window = MainWindow()
+        window.resize(1024, 768)
+        window.show()
+        for _ in range(3):
+            _app.processEvents()
+        window.set_flow(FLOW_DOCX)
+        for _ in range(3):
+            _app.processEvents()
+        bar = window.seg_md.parentWidget()
+        self.assertLessEqual(bar.height(), bar.sizeHint().height() + 4)
+        window.close()

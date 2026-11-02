@@ -109,8 +109,9 @@ class SettingsPanel(QWidget):
         grid.addWidget(self.btn_docx_path, 0, 2)
 
         # sem pasta de figuras: elas vao embutidas no proprio .docx
-        grid.addWidget(QLabel("Figuras: ficam dentro do .docx, sem pasta separada"),
-                       1, 0, 1, 3)
+        figuras = QLabel("Figuras: ficam dentro do .docx, sem pasta separada")
+        figuras.setWordWrap(True)
+        grid.addWidget(figuras, 1, 0, 1, 3)
 
         grid.setColumnStretch(1, 1)
         return box
@@ -119,8 +120,12 @@ class SettingsPanel(QWidget):
         """Informativo: o motor sai do arquivo, o usuario nao escolhe."""
         box = QGroupBox("Motor")
         layout = QVBoxLayout(box)
-        layout.addWidget(QLabel("Layout: PDF com texto selecionavel. Rapido e fiel ao layout."))
-        layout.addWidget(QLabel("OCR: PDF escaneado ou imagem. Reconhece o texto das paginas."))
+        # quebra de linha: sem ela o rotulo longo define a largura minima do painel
+        for text in ("Layout: PDF com texto selecionavel. Rapido e fiel ao layout.",
+                     "OCR: PDF escaneado ou imagem. Reconhece o texto das paginas."):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            layout.addWidget(label)
         return box
 
     def _build_processing_group(self):
