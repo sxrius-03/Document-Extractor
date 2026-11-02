@@ -299,6 +299,29 @@ class TestConvertToDocx(unittest.TestCase):
         target = os.path.join(self.dir, "saida.docx")
         self._assert_failed_cleanly(self._convert(src, target), target, "quebrado.pdf")
 
+    def test_permission_error_cites_the_path_the_os_reports(self):
+        """Sem filename2, o caminho citado e o que o erro traz (filename)."""
+        from unittest.mock import patch
+
+        target = os.path.join(self.dir, "saida.docx")
+        locked = os.path.join(self.dir, "outra.docx")
+        with patch("engines.to_docx.os.replace",
+                   side_effect=PermissionError(13, "negado", locked)):
+            result = self._convert(SAMPLE_PDF, target)
+        self.assertIn(locked, result["error"])
+
+    def test_permission_error_from_replace_cites_the_target_not_the_temp(self):
+        """os.replace(tmp, alvo) grava o tmp em filename e o alvo em filename2:
+        o usuario precisa fechar o alvo, nao o temporario."""
+        from unittest.mock import patch
+
+        target = os.path.join(self.dir, "saida.docx")
+        with patch("engines.to_docx.os.replace",
+                   side_effect=PermissionError(13, "negado", "tmp.docx", None, target)):
+            result = self._convert(SAMPLE_PDF, target)
+        self.assertIn(target, result["error"])
+        self.assertNotIn("tmp.docx", result["error"])
+
     def test_locked_target_keeps_original_and_cites_path(self):
         """Review Focus 3: DOCX aberto no Word (PermissionError no replace)."""
         from unittest.mock import patch

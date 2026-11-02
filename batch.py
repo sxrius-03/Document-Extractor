@@ -296,6 +296,14 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                          f"{extension or '(sem extensao)'}"})
             continue
 
+        if flow == FLOW_DOCX and not target_dir:
+            # fail closed: sem pasta configurada, nao grava DOCX ao lado da origem
+            finish(path, index, {
+                "input": path, "success": False, "output": None,
+                "error": "Pasta de destino do DOCX nao configurada: "
+                         "defina docx_path no config ou use --out"})
+            continue
+
         # o destino precisa existir ANTES da conversao: o worker deriva de
         # md_path a pasta onde grava as imagens recortadas
         destination = _destination(path, root, target_dir)

@@ -217,7 +217,9 @@ def unique_docx_path(dest_dir, src, claimed):
 
 def _error_message(error, target):
     if isinstance(error, PermissionError):
-        return (f"Sem permissao para gravar {target}: feche o arquivo "
+        # os.replace(tmp, alvo): filename e o temporario, filename2 e o alvo
+        locked = getattr(error, "filename2", None) or getattr(error, "filename", None) or target
+        return (f"Sem permissao para gravar {locked}: feche o arquivo "
                 f"se ele estiver aberto no Word.")
     return f"Falha na conversao: {str(error) or type(error).__name__}"
 

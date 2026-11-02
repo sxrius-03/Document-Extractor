@@ -3,9 +3,10 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import batch
 
@@ -479,19 +480,64 @@ class TestDocxFlow(unittest.TestCase):
         doc.close()
         return path
 
-    def test_unsupported_formats_are_rejected_and_the_rest_runs(self):
+    def _zip_file(self, name, marker):
         import zipfile
 
-        docx_path = os.path.join(self.src, "nota.docx")
-        with zipfile.ZipFile(docx_path, "w") as archive:
-            archive.writestr("word/document.xml", "x")
+        path = os.path.join(self.src, name)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(marker, "x")
+        return path
+
+    def test_unsupported_formats_are_rejected_and_the_rest_runs(self):
+        docx_path = self._zip_file("nota.docx", "word/document.xml")
+        pptx_path = self._zip_file("slides.pptx", "ppt/presentation.xml")
         with patch.object(batch, "_run_one", side_effect=_run_inline) as run:
-            results = batch.convert_batch([docx_path, self._sample("a.pdf")],
+            results = batch.convert_batch([docx_path, pptx_path, self._sample("a.pdf")],
                                           md_dir=self.out, flow="docx")
         self.assertFalse(results[0]["success"])
         self.assertIn("neste fluxo", results[0]["error"])
-        self.assertTrue(results[1]["success"], results[1]["error"])
+        self.assertFalse(results[1]["success"])
+        self.assertIn("neste fluxo", results[1]["error"])
+        self.assertTrue(results[2]["success"], results[2]["error"])
         run.assert_called_once()
+
+    def test_docx_flow_end_to_end_mirrors_tree_and_reports_engines(self):
+        """Pasta de entrada -> docx_path espelhado. PDF digital pelo layout,
+        PNG pelo OCR (convert_with_docling mockado: sem modelo nesta suite)."""
+        import docx as docx_lib
+        import fitz
+
+        os.makedirs(os.path.join(self.src, "unidade"))
+        shutil.copy(SAMPLE_PDF, os.path.join(self.src, "unidade", "a.pdf"))
+        with open(os.path.join(self.src, "scan.png"), "wb") as handle:
+            handle.write(fitz.open(SAMPLE_PDF)[0].get_pixmap(dpi=100).tobytes("png"))
+        seen = []
+        with patch("engines.to_docx.convert_with_docling",
+                   return_value=docx_lib.Document()) as ocr, \
+                patch.object(batch, "_run_one", side_effect=_run_inline):
+            results = batch.convert_batch(batch.expand_inputs([self.src], flow="docx"),
+                                          on_event=seen.append, flow="docx",
+                                          overrides={"docx_path": self.out})
+        self.assertTrue(all(r["success"] for r in results), results)
+        self.assertEqual(sorted(r["output"] for r in results),
+                         sorted([os.path.join(self.out, "scan.docx"),
+                                 os.path.join(self.out, "unidade", "a.docx")]))
+        self.assertEqual(ocr.call_count, 1)
+        self.assertEqual(sorted(e["engine"] for e in seen if e["type"] == "engine"),
+                         ["layout", "ocr"])
+        done = [e for e in seen if e["type"] == "file_done"]
+        self.assertEqual(len(done), 2)
+        self.assertTrue(all(e["success"] for e in done))
+
+    def test_docx_flow_without_output_dir_fails_per_file(self):
+        """Fail closed: sem docx_path nem --out, nao grava ao lado da origem."""
+        pdf = self._sample("a.pdf")
+        with patch.object(batch, "_run_one") as run:
+            results = batch.convert_batch([pdf], flow="docx", overrides={"docx_path": ""})
+        run.assert_not_called()
+        self.assertFalse(results[0]["success"])
+        self.assertIn("docx_path", results[0]["error"])
+        self.assertEqual(os.listdir(self.src), ["a.pdf"])
 
     def test_empty_or_garbage_png_is_unsupported_and_never_runs(self):
         """Review Focus 2: 0 bytes ou lixo com nome .png nao vira arquivo valido."""
@@ -566,13 +612,15 @@ class TestDocxFlow(unittest.TestCase):
         tasks.put((pdf, 1, self.out, cfg))
         tasks.put(None)
         # o converter Docling nao e exercitado aqui: o caminho layout nao usa
-        # modelo, so precisa que o pool monte o converter sem quebrar
-        # InputFormat mockado: test_parser.py troca docling por mocks em
-        # sys.modules, e na suite inteira o enum falso nao tem IMAGE
-        with patch("engines.parser.get_hardware_status",
-                   return_value={"cuda_available": False}), \
-                patch("docling.datamodel.base_models.InputFormat"), \
-                patch("docling.document_converter.DocumentConverter"):
+        # modelo. Docling inteiro falso dentro do teste: patch.dict restaura
+        # sys.modules ao sair, entao rodar sozinho ou na suite nao muda
+        # (test_parser.py tambem troca docling por mocks em sys.modules)
+        fake_docling = {"docling.datamodel.base_models": MagicMock(),
+                        "docling.document_converter": MagicMock()}
+        with patch.dict(sys.modules, fake_docling), \
+                patch("engines.parser.build_pipeline_options", return_value=MagicMock()), \
+                patch("engines.parser.get_hardware_status",
+                      return_value={"cuda_available": False}):
             batch._pool_worker(tasks, results, 0)
         outcomes = []
         while not results.empty():
