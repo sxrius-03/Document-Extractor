@@ -60,6 +60,16 @@ amarelo-alaranjados, 28° de distancia. Nao se confundem porque nunca aparecem
 no mesmo papel: o accent so existe como preenchimento e borda de controle, o
 `log_warn` so como texto dentro do console.
 
+## Formatos aceitos
+
+Decididos pelo conteúdo do arquivo (assinatura de bytes), não pela extensão. A
+extensão só entra quando o arquivo não pode ser aberto.
+
+| Fluxo | Aceita |
+|---|---|
+| Markdown | PDF, DOCX, PPTX, Samsung Notes (`.sdocx`, `.spd`) |
+| PDF → DOCX | PDF, PNG, JPG/JPEG, TIFF, BMP, WEBP |
+
 ## Tipografia
 
 Uma familia so, como manda o registro product. Sem par display/corpo.
@@ -80,6 +90,24 @@ Uma familia so, como manda o registro product. Sem par display/corpo.
 Vocabulario unico em toda a janela. Todo controle interativo tem os estados
 `default`, `hover`, `focus`, `disabled`.
 
+- **Seletor de fluxo** (`QPushButton` marcável, `objectName` `flow_segment`,
+  dois botões num `QButtonGroup` exclusivo): `Markdown` e `PDF → DOCX`, no topo
+  da janela. Ao lado, uma linha com a dica do fluxo ativo em `ink_muted`.
+  - `default`: fundo `surface`, texto `ink_muted`, borda `border`.
+  - `hover`: texto `ink`, borda `ink_muted`.
+  - `checked` (fluxo ativo): fundo `accent`, texto `accent_ink`. É a seleção da
+    janela, não uma segunda ação primária.
+  - `focus`: anel `focus`. `disabled`: cores de `border`.
+  - A ordem das regras de QSS importa: `:checked` vence hover e disabled.
+  - Desabilitado durante uma execução: o fluxo não troca no meio de um lote.
+- **Adicionar na Fila** (`QPushButton` com `QMenu`): secundário (fundo
+  `surface`, texto `ink`), com a seta do menu. Menu `Arquivos…` (seleção
+  múltipla; o filtro do diálogo segue o fluxo ativo) e `Pasta…` (árvore
+  inteira, subpastas incluídas). Um botão só com menu, porque o diálogo nativo
+  do Windows não escolhe arquivo e pasta ao mesmo tempo.
+  - Pelo `Arquivos…`, arquivo recusado pelo fluxo vira aviso no log
+    (`N arquivo(s) ignorado(s) neste fluxo`). Arrastar ou escolher pasta filtra
+    em silêncio.
 - **QGroupBox** — borda de 1px em `border`, raio 8px, titulo em `ink_muted`
   com peso 600. Agrupa Paths, Processing e OCR.
 - **QLineEdit / QSpinBox** — fundo `surface`, borda `border`, raio 6px.
@@ -102,10 +130,16 @@ Vocabulario unico em toda a janela. Todo controle interativo tem os estados
     quebrou": `Queued` em `ink_muted`, `Running` em `accent`, `Done` em `ink`,
     `Failed` em `log_error`, `Canceled` em `log_warn`. Sem verde — concluir e
     o esperado, nao conquista.
-  - **Estado vazio** desenhado no `paintEvent` do viewport:
-    `Arraste PDF, DOCX ou PPTX aqui`. Ensina a acao e os formatos aceitos, em
-    vez de deixar area morta. Pintar direto evita um `QLabel` sobreposto que
-    teria de ser reposicionado a cada resize.
+  - **Coluna Motor**: `Layout` ou `OCR`, só no fluxo DOCX (no Markdown a coluna
+    fica oculta). Preenche quando o arquivo começa a rodar, não ao enfileirar:
+    ler o PDF inteiro na thread da GUI só para rotular a linha travaria a janela.
+  - **Estado vazio** desenhado no `paintEvent` do viewport. O texto muda por
+    fluxo e ensina a ação e os formatos:
+    - Markdown: `Arraste PDF, DOCX, PPTX — ou uma pasta inteira — aqui`
+    - DOCX: `Arraste PDF ou imagens — ou uma pasta inteira — aqui`
+
+    Pintar direto evita um `QLabel` sobreposto que teria de ser reposicionado a
+    cada resize.
 - **QPlainTextEdit (log)** — `surface`, monoespacada, read-only, cor por nivel.
 - **QProgressBar** — trilho `surface`, chunk `accent`, texto centralizado em
   `ink`. Altura contida: e indicador, nao protagonista.
@@ -116,6 +150,12 @@ Vocabulario unico em toda a janela. Todo controle interativo tem os estados
 
 - `QSplitter` horizontal 40/60. Esquerda configuracao, direita fila + log.
   Nenhum lado colapsa.
+- **Barra de fluxo** fica acima do splitter, no topo. O painel esquerdo troca os
+  grupos pelo fluxo ativo (por visibilidade: os widgets são os mesmos):
+  - Markdown: `Paths` (pasta do Markdown) e `Processing` (Device, Threads e
+    `Formulas em LaTeX`).
+  - PDF → DOCX: `Paths (DOCX)`, `Motor` e `Processing` (sem `Formulas em LaTeX`;
+    a dica diz que Device e Threads valem só para o motor OCR).
 - Responsividade e estrutural (o painel esquerdo rola em `QScrollArea`), nunca
   tipografia fluida.
 - Espacamento em multiplos de 4: `4 / 8 / 12 / 16`.
@@ -129,13 +169,13 @@ sem transicao de pagina, sem celebracao ao concluir.
 
 ## Emoji nos titulos de grupo
 
-Os tres `QGroupBox` levam emoji no titulo: 📁 Paths, ⚙️ Processing, 🔍 OCR.
-Decisao do Eduardo (D-03 da Fase 4), confirmada na Fase 6.
+Os grupos de configuração levam emoji no título: 📁 Paths (Markdown),
+📁 Paths (DOCX) e ⚙️ Processing. O grupo `Motor` não leva: é informativo, não
+configura nada. Decisão do Eduardo (D-03 da Fase 4), confirmada na Fase 6.
 
-Nao e o mesmo que "icone decorativo em botao": sao tres marcadores fixos que
-dao ancora visual aos grupos do painel rolavel, cada um com significado
-distinto, e nunca aparecem em controle interativo. A regra abaixo vale para
-todo o resto.
+Não é o mesmo que "ícone decorativo em botão": são marcadores fixos que dão
+âncora visual aos grupos do painel rolável, cada um com significado distinto, e
+nunca aparecem em controle interativo. A regra abaixo vale para todo o resto.
 
 ## Fora do sistema
 

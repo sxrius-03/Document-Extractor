@@ -6,6 +6,10 @@ Document Extractor is a native **PyQt6 desktop** tool for local document layout 
 
 > Ate a Fase 3 isto era um app web Flask. O Flask foi removido; a descricao "web-based" que vivia aqui estava desatualizada.
 
+Dois fluxos de saída: **Markdown** (documento → `.md`, como sempre) e **PDF → DOCX**
+(PDF ou imagem → `.docx` editável). O fluxo DOCX tem dois motores: **layout**
+(`pdf2docx`, PDF com texto) e **OCR** (Docling, escaneado ou imagem).
+
 ### Core Value
 Enable users to reliably extract high-fidelity Markdown structure and cropped figures/images from local documents using their system's full computing power (CPU/GPU) without crashing the application.
 
@@ -24,7 +28,7 @@ Enable users to reliably extract high-fidelity Markdown structure and cropped fi
 - **Code Style**: PEP 8 compliance for Python; ES6 standards for modern JS frontend.
 - **Naming Conventions**: snake_case for Python functions and variables; camelCase for JS DOM bindings.
 - **Standard Language**: The standard language for rules, files, and planning documents is Portuguese (`pt-BR`).
-- **Contrato do worker**: eventos tagueados na fila do multiprocessing (`{"type": "log"|"progress"|"result"}`); `result` e o unico terminador.
+- **Contrato do worker**: eventos tagueados na fila do multiprocessing (`{"type": "log"|"progress"|"result"}`); `result` e o unico terminador. O evento `{"type": "engine", "engine": "layout"|"ocr"}` e informativo.
 - **Defensive Error Handling**: Run deep learning models in an isolated `multiprocessing.Process`. Capture queue timeouts and exit codes safely to handle memory leaks or segmentation faults without restarting the web server.
 - **Exception Translation**: Dynamic exception translation for Blackwell GPU cu128 PyTorch errors to guide users towards CPU acceleration setup.
 

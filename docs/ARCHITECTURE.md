@@ -43,8 +43,32 @@ main.py (Qt entry point)
                 │   ├── collect_formulas()              ← latex + page + bbox
                 │   └── crop_formula()                  ← the equation as printed
                 ├── extract_docx.py ← Word extraction
-                └── extract_pptx.py ← PowerPoint extraction
+                ├── extract_pptx.py ← PowerPoint extraction
+                └── to_docx.py      ← fluxo PDF/imagem -> DOCX (sem Qt)
+                    ├── route_for()             ← layout ou ocr, por arquivo
+                    ├── convert_layout()        ← pdf2docx (PDF com texto)
+                    ├── convert_with_docling()  ← OCR Docling, blocos de 20 paginas
+                    ├── append_docling()        ← Docling -> estilos do Word
+                    └── convert_to_docx()       ← grava em temporario, troca no fim
 ```
+
+`batch.py` (API e CLI, sem Qt) e `pipeline.py` (runner da GUI) escolhem o fluxo
+com `flow` (`md` ou `docx`) e levam o mesmo contrato de eventos aos dois.
+
+---
+
+## Dois fluxos, dois motores
+
+- **Fluxo Markdown** (`md`): documento → `.md`, com imagens recortadas em
+  `imagens/`. É o fluxo original e não mudou de comportamento.
+- **Fluxo PDF → DOCX** (`docx`): PDF ou imagem → `.docx` editável.
+  - **Motor layout** (`pdf2docx`): PDF com texto em todas as páginas. Preserva
+    posição e fonte.
+  - **Motor OCR** (Docling): imagem, ou PDF com alguma página sem texto. Monta o
+    `.docx` com `python-docx` a partir do `DoclingDocument`.
+
+O motor é decidido por arquivo e sai no evento `engine` (`layout` ou `ocr`).
+A GUI mostra esse valor na coluna Motor.
 
 ---
 
@@ -104,6 +128,7 @@ CUDA status is probed in a **subprocess** (`_probe_cuda_subprocess`) with a 180-
 |-----|------|-------------|
 | `device` | string | `"auto"` / `"gpu"` / `"cpu"` |
 | `md_path` | string | Absolute path for Markdown output |
+| `docx_path` | string | Absolute path for DOCX output (fluxo `docx`); vazio falha por arquivo |
 | `img_path` | string | Absolute path for image output (defaults to `md_path/_imagens`) |
 | `num_threads` | integer | Docling pipeline thread count |
 

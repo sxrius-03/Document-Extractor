@@ -1,7 +1,7 @@
 # Batch API — Document Extractor
 
-Conversão de documentos em Markdown **sem GUI**, para ser acionada por script
-ou por um agente. Nada aqui importa PyQt6: roda sem display, sem Qt instalado
+Conversão de documentos em Markdown ou DOCX **sem GUI**, para ser acionada por
+script ou por um agente. Nada aqui importa PyQt6: roda sem display, sem Qt instalado
 e sem interação humana.
 
 A GUI (`python main.py`) e esta API compartilham o mesmo motor — mesma extração
@@ -14,6 +14,7 @@ em processo isolado, mesma configuração, mesmos eventos.
 ```bash
 python -m batch "C:/docs/*.pdf" --out C:/saida --json
 python -m batch "C:/materiais/Calculo I" --out "C:/saida/Calculo I"   # pasta inteira
+python -m batch "C:/materiais/aula.pdf" --to docx --out "C:/saida-docx"  # PDF -> DOCX
 ```
 
 ```python
@@ -22,7 +23,50 @@ from batch import convert_batch
 resultados = convert_batch(["a.pdf", "b.docx"], md_dir="C:/saida")
 ```
 
-Formatos aceitos: `.pdf`, `.docx`, `.pptx`, `.sdocx`, `.spd`.
+## Dois fluxos
+
+`--to md` (padrão; `flow="md"` na API) converte documento em Markdown.
+`--to docx` (`flow="docx"`) converte PDF ou imagem em DOCX editável.
+
+| Fluxo | Entradas aceitas | Saída | Pasta de saída |
+| --- | --- | --- | --- |
+| `md` | `.pdf`, `.docx`, `.pptx`, `.sdocx`, `.spd` | `<nome>.md` | `md_path` |
+| `docx` | PDF; `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`, `.webp` | `<nome>.docx` | `docx_path` |
+
+O tipo vem do **conteúdo** do arquivo, não da extensão. Arquivo que o fluxo não
+aceita (um `.docx` no fluxo `docx`, por exemplo) falha com
+`Formato nao suportado neste fluxo: .docx` e não derruba o lote.
+
+`--out` (ou `md_dir`) vale para a pasta do fluxo ativo: é `md_path` no fluxo
+`md` e `docx_path` no fluxo `docx`.
+
+### Fluxo DOCX: motor por arquivo
+
+O motor é escolhido sozinho, arquivo a arquivo:
+
+- **Layout** (`pdf2docx`): PDF com texto em todas as páginas. Preserva fonte,
+  tamanho e posição. O arquivo converte numa chamada só: o progresso é por
+  arquivo, não por página.
+- **OCR** (Docling): imagem, ou PDF com qualquer página sem texto (escaneado ou
+  híbrido). O arquivo inteiro vai para o Docling. Títulos viram estilos
+  `Heading 1` a `Heading 9`; listas e tabelas viram estilos e tabelas do Word;
+  figuras ficam embutidas no `.docx`. Título com nível incerto vira
+  `Heading 2` e um aviso (`warn`) no log.
+
+Não há pasta `imagens/` nesse fluxo: as figuras ficam dentro do `.docx`.
+
+O arquivo é gravado num temporário vizinho e só recebe o nome final quando
+fica completo, então um `.docx` nunca fica pela metade.
+
+**Colisão de nome.** Dois arquivos da mesma execução com o mesmo nome-base
+(`a.pdf` e `a.png`) não se sobrescrevem: o segundo vira `a-2.docx`. Reprocessar
+o mesmo arquivo sobrescreve o próprio DOCX. Um DOCX de execução anterior, com
+outra origem, é sobrescrito.
+
+**Destino ausente.** Sem `docx_path` e sem `--out`, cada arquivo do fluxo `docx`
+volta com `success: false` e a mensagem
+`Pasta de destino do DOCX nao configurada: defina docx_path no config ou use --out`.
+Nunca grava ao lado da origem.
 
 `.sdocx` e `.spd` são notas do Samsung Notes. O texto digitado vira Markdown;
 o traço de caneta **não** é convertido nem passa por OCR — no lugar dele, na
@@ -40,7 +84,7 @@ links no Markdown são relativos — mover a pasta inteira não quebra as figura
 ### Pastas: a árvore de entrada se repete na saída
 
 Passar uma **pasta** (na CLI, arrastando na fila da GUI ou pelo botão
-"Adicionar pasta") enfileira recursivamente todos os arquivos suportados de
+"Adicionar na Fila" → "Pasta…") enfileira recursivamente todos os arquivos suportados de
 dentro dela, subpastas incluídas. Cada `.md` guarda o subcaminho que o
 original tinha, e as imagens de cada arquivo ficam na subpasta `imagens/`
 daquele mesmo nível:
@@ -74,10 +118,13 @@ Arquivo avulso (sem raiz) continua caindo direto no destino, como sempre caiu.
 ```python
 convert_batch(
     paths,                    # lista de caminhos
-    md_dir=None,              # destino dos .md; default: md_path do config.json
+    md_dir=None,              # pasta de saída do fluxo: md_path (md) ou docx_path (docx)
     on_event=None,            # callback de progresso (ver abaixo)
     overrides=None,           # sobrescreve config só nesta execução
     timeout=1800,             # teto em segundos, POR ARQUIVO
+    resume=False,             # pula o que já converteu (ver "Retomada")
+    flow="md",                # "md" ou "docx"
+    workers=None,             # None: um subprocesso por arquivo; N: pool de N workers
 ) -> list[dict]
 ```
 
@@ -93,6 +140,9 @@ Uma lista, **na mesma ordem da entrada**, com um dict por arquivo:
    "output": None, "error": "Worker crashed: std::bad_alloc"},
 ]
 ```
+
+No fluxo `docx`, `output` é o `.docx` gravado (com `-2` se houve colisão). Com
+`resume=True`, um arquivo pulado volta com `"skipped": true` e `success: true`.
 
 `error` carrega a mensagem **real** do Docling, do PyTorch ou do sistema de
 arquivos, não um texto genérico. `output` é `None` sempre que `success` é
@@ -127,6 +177,7 @@ Passe `on_event` para acompanhar em tempo real. O callback recebe dicts, e
 | `log` | mensagem do motor | `level` (`info`/`warn`/`error`), `message` |
 | `progress` | por bloco de páginas | `current` e `total` **de páginas** |
 | `file_done` | ao fim de cada arquivo | `success`, `output`, `error` |
+| `engine` | início de cada arquivo do fluxo `docx` | `engine`: `layout` ou `ocr`. Só informativo: não encerra o arquivo (o `file_done` é que encerra) |
 
 - `index` / `batch_total` → posição **no lote** (arquivo 3 de 40).
 - `current` / `total` no `progress` → posição **dentro do documento** (página
@@ -150,7 +201,9 @@ convert_batch(caminhos, md_dir="C:/saida", on_event=acompanhar)
 ```
 
 **Progresso só existe por bloco em PDF de mais de 20 páginas.** Abaixo disso o
-motor não fatia o documento, e o progresso vai de 0 direto a 100 no fim.
+motor não fatia o documento, e o progresso vai de 0 direto a 100 no fim. No
+fluxo `docx` com motor `layout` não há progresso por página: o `pdf2docx`
+converte o arquivo numa chamada só.
 
 ---
 
@@ -162,7 +215,12 @@ python -m batch <arquivos ou globs> [opções]
 
 | Opção | Efeito |
 | --- | --- |
-| `--out <pasta>` | destino dos `.md` (default: `md_path` do `config.json`) |
+| `--out <pasta>` | pasta de saída do fluxo ativo (default: `md_path` no `md`, `docx_path` no `docx`) |
+| `--to md\|docx` | fluxo: documento → Markdown (default) ou PDF/imagem → DOCX |
+| `--resume` | pula o que já converteu, ver [Retomada](#retomada---resume). Default: desligado |
+| `--ocr auto\|on\|off` | OCR no fluxo `md`. No fluxo `docx` o OCR do Docling é sempre usado para páginas sem texto, e a flag não vale |
+| `--formula auto\|on\|off` | enriquecimento de fórmula (LaTeX) |
+| `--workers <n>` | processos persistentes que reusam os modelos entre arquivos (default 2). `0` volta a um subprocesso por arquivo |
 | `--json` | imprime o resultado final como JSON no **stdout** |
 | `--progress` | transmite os eventos como **NDJSON no stderr**, um por linha |
 | `--progress-file <arq>` | grava os eventos NDJSON num arquivo, fluxo limpo |
@@ -205,6 +263,21 @@ O shell do Windows não expande curingas, então a CLI expande por conta própri
 virar uma entrada de falha nomeada em vez de um erro genérico do lote.
 
 ---
+
+## Retomada (`--resume`)
+
+Com `resume=True` (API) ou `--resume` (CLI), cada sucesso grava uma linha em
+`<pasta de saída>/.conversion_log.ndjson`. A execução seguinte pula o arquivo
+que já deu certo e cuja fonte não mudou desde então (compara o mtime).
+
+- O log fica na pasta de saída do fluxo (`md_path` ou `docx_path`). Cada linha
+  traz o campo `flow`; linha sem `flow` é do fluxo `md`, então logs antigos
+  continuam valendo.
+- Só valem as linhas do fluxo atual. Uma origem convertida em Markdown não é
+  pulada no fluxo DOCX.
+- **Default diferente na GUI e na CLI.** A GUI tem o checkbox
+  `Retomar (pular ja convertidos)`, ligado por padrão, e só grava o log com ele
+  marcado. A CLI tem `--resume` desligado: sem a flag, não lê nem grava o log.
 
 ## Fórmulas que não validam viram imagem
 
@@ -260,13 +333,15 @@ convert_batch(paths, md_dir="C:/saida",
 | `device` | `auto` / `cpu` / `gpu`. GPU indisponível cai para CPU com aviso no log. |
 | `num_threads` | Threads de CPU do pipeline Docling. Default: núcleos **físicos** da máquina. Acima disso é SMT, que rende pouco em inferência. |
 | `md_path` | Pasta dos `.md`. As imagens derivam dela; não há caminho separado. |
+| `docx_path` | Pasta dos `.docx` (fluxo `docx`). Vazia: cada arquivo falha com erro, sem gravar ao lado da origem. |
 | `formula_enrichment` | Equações viram LaTeX (`$$...$$`) em vez de `<!-- formula-not-decoded -->`. Baixa um modelo na primeira execução e deixa a conversão mais lenta. |
 
-**Não há OCR.** O texto lido de recortes de figura era ruído e saiu do
-pipeline; o OCR de página do Docling, testado neste corpus, **destruiu** o
-documento (um handout de 154 linhas virou 4, porque a passada de OCR substitui
-a camada de texto que o PDF já tinha). PDF digitalizado, sem camada de texto,
-converte vazio e diz isso em `warnings`.
+**OCR no fluxo `md`.** `ocr` (`--ocr`) em `auto` liga só para PDF sem camada de
+texto. Ligar OCR num PDF que já tem texto **destrói** o documento: a passada de
+OCR substitui a camada de texto que o PDF já tinha (um handout de 154 linhas
+virou 4). Figuras recortadas não passam por OCR: o texto lido delas era ruído.
+PDF digitalizado com OCR desligado converte vazio e diz isso em `warnings`.
+No fluxo `docx`, o OCR é sempre o do Docling (ver [Dois fluxos](#dois-fluxos)).
 
 Documento que não produz texto nenhum sai com `success: true` **e** um aviso em
 `warnings`: sem ele, um `.md` vazio passaria por conversão bem sucedida.
@@ -307,11 +382,11 @@ for falha in falhas:
 
 ## Limites conhecidos
 
-- **Um documento por vez.** Não há paralelismo entre arquivos: o paralelismo
-  está dentro do Docling, via `num_threads`, e duas extrações simultâneas
-  disputariam a mesma VRAM.
-- **Não há retomada.** Um lote interrompido recomeça do zero; nada marca o que
-  já foi convertido. Reexecutar sobrescreve os `.md` existentes.
+- **Paralelismo limitado.** A GUI roda um arquivo por vez. A CLI usa 2 workers
+  por padrão (`--workers`), e cada um carrega os próprios modelos; com pouca
+  VRAM, `--workers 0` volta a um subprocesso por arquivo.
+- **Retomada é opt-in.** Sem `--resume`, reexecutar sobrescreve os `.md` e os
+  `.docx` existentes.
 - **Sem cancelamento.** A GUI tem botão de cancelar; a API só tem `timeout`.
 - **Traço de caneta do Samsung Notes não vira texto.** Vira o marcador
   `<parte desenhada>`; não há OCR de manuscrito, por decisão de produto.

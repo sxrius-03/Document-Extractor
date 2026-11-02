@@ -1,13 +1,14 @@
 # Document Extractor
 
 
-A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`) and Samsung Notes (`.sdocx`, `.spd`) files into clean Markdown. Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
+A desktop application that converts PDF, Word (`.docx`), PowerPoint (`.pptx`) and Samsung Notes (`.sdocx`, `.spd`) files into clean Markdown, and PDFs and images into editable Word (`.docx`). Built with **PyQt6** and powered by IBM Docling for high-fidelity layout analysis.
 
 ## CLI / agentes (sem GUI)
 
 ```bash
 python -m batch "C:/docs/*.pdf" --out C:/saida --json
 python -m batch "C:/materiais/Calculo I" --out "C:/saida/Calculo I"
+python -m batch "C:/materiais/aula.pdf" --to docx --out C:/saida-docx
 ```
 
 Saída JSON no stdout, progresso NDJSON em `--progress`/`--progress-file`, códigos de saída `0/1/2`. Contrato completo em [Batch API](docs/BATCH-API.md).
@@ -15,7 +16,9 @@ Saída JSON no stdout, progresso NDJSON em `--progress`/`--progress-file`, códi
 ## Features
 
 - **Multi-format support** — PDF, DOCX, PPTX, Samsung Notes
-- **Whole folders in, same tree out** — drop a folder (or pass one to the CLI) and every supported file inside it, subfolders included, is converted into a mirrored output tree
+- **Whole folders in, same tree out** — drop a folder, pick one with **Adicionar na Fila → Pasta…** (or pass one to the CLI), and every supported file inside it, subfolders included, is converted into a mirrored output tree
+- **Two output flows** — Markdown, or editable DOCX from PDFs and images, selected at the top of the window; the DOCX keeps real Word heading styles, tables and embedded figures
+- **Two engines in the DOCX flow** — `layout` (pdf2docx, PDF with selectable text, keeps the original position) and `OCR` (Docling, scans and images), chosen per file
 - **Formulas as LaTeX** — equations come out as `$$...$$` instead of being dropped
 - **LaTeX accents repaired** — PDFs that store accents as separate glyphs ("fun¸ c˜ oes") are recomposed into real words ("funções")
 - **Hardware-accelerated extraction** — CUDA GPU or CPU (auto-detected)
@@ -58,6 +61,7 @@ Document-Extractor/
 │   ├── utils.py          # OCR utilities, image extraction, Markdown cleaning
 │   ├── extract_docx.py   # Word document extractor
 │   ├── extract_pptx.py   # PowerPoint extractor
+│   ├── to_docx.py        # PDF/image -> DOCX (layout e OCR)
 ├── tests/
 │   ├── test_config.py    # Configuration load/save tests
 │   ├── test_parser.py    # Parser unit tests
@@ -73,6 +77,7 @@ Runtime behavior is controlled via `config.json`:
 |-----|--------|---------|-------------|
 | `device` | `"auto"`, `"gpu"`, `"cpu"` | `"auto"` | Hardware acceleration target |
 | `md_path` | directory path | file's directory | Output directory for `.md` files |
+| `docx_path` | directory path | empty (the run fails per file) | Output directory for `.docx` files (DOCX flow) |
 | `img_path` | directory path | `md_path/_imagens` | Output directory for extracted images |
 | `num_threads` | integer | `4` | Docling pipeline thread count |
 
