@@ -1,13 +1,16 @@
+import glob
 import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QLabel
 
+from config_schema import DEFAULT_CONFIG, FLOW_DOCX, FLOW_MD
 from main import MainWindow
 
 _app = QApplication.instance() or QApplication([])
@@ -267,3 +270,126 @@ class TestAddButton(unittest.TestCase):
         with patch("main.QFileDialog.getExistingDirectory", return_value=""):
             self.window.add_folder()
         self.assertEqual(self.window.queue_table.rowCount(), 0)
+
+
+class TestFlowSwitch(unittest.TestCase):
+    """Seletor Markdown / PDF -> DOCX e a execucao do fluxo docx na GUI."""
+
+    def setUp(self):
+        self.window = MainWindow()
+        self.tmp = tempfile.mkdtemp(prefix="de_flow_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = dict(DEFAULT_CONFIG,
+                        md_path=os.path.join(self.tmp, "md"),
+                        docx_path=os.path.join(self.tmp, "docx"))
+        os.makedirs(self.cfg["md_path"])
+        os.makedirs(self.cfg["docx_path"])
+        patcher = patch("main.load_merged_config", return_value=self.cfg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.started = []
+        self.window.runner.start = (
+            lambda path, config_override=None, flow=FLOW_MD:
+            self.started.append((path, config_override, flow)))
+
+    def _pdf(self, name, sub=""):
+        folder = os.path.join(self.tmp, "src", sub)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "wb") as handle:
+            handle.write(b"%PDF-1.7\n")
+        return path
+
+    def _pptx(self, name):
+        folder = os.path.join(self.tmp, "src")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("ppt/presentation.xml", "<x/>")
+        return path
+
+    def test_segmented_control_switches_flow(self):
+        self.window.seg_docx.click()
+        self.assertEqual(self.window.flow, FLOW_DOCX)
+        self.assertTrue(self.window.seg_docx.isChecked())
+        self.assertFalse(self.window.queue_table.isColumnHidden(2))
+        self.assertTrue(self.window.settings_panel.chk_formula.isHidden())
+        self.window.seg_md.click()
+        self.assertEqual(self.window.flow, FLOW_MD)
+        self.assertTrue(self.window.queue_table.isColumnHidden(2))
+        self.assertFalse(self.window.settings_panel.chk_formula.isHidden())
+
+    def test_switch_disabled_while_running(self):
+        self.window.queue_table.add_files([self._pdf("a.pdf")])
+        self.window.process_queue()
+        self.assertFalse(self.window.seg_md.isEnabled())
+        self.assertFalse(self.window.seg_docx.isEnabled())
+
+    def test_docx_add_filter_lists_pdf_and_images(self):
+        self.window.seg_docx.click()
+        with patch("main.QFileDialog.getOpenFileNames",
+                   return_value=([], "")) as dialog:
+            self.window.add_files()
+        filter_text = dialog.call_args.args[3]
+        self.assertIn("*.pdf", filter_text)
+        self.assertIn("*.png", filter_text)
+        self.assertNotIn("*.sdocx", filter_text)
+
+    def test_docx_flow_skips_incompatible_rows(self):
+        pdf = self._pdf("a.pdf")
+        pptx = self._pptx("b.pptx")
+        self.window.queue_table.add_files([pptx, pdf])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        self.assertEqual(self.window.queue_table.item(0, 1).text(), "Failed")
+        self.assertEqual([path for path, _, _ in self.started], [pdf])
+        self.assertIn("ignorado neste fluxo",
+                      self.window.log_console.toPlainText())
+
+    def test_docx_flow_passes_flow_and_target_to_runner(self):
+        pdf = self._pdf("a.pdf")
+        self.window.queue_table.add_files([pdf])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        _, cfg, flow = self.started[0]
+        self.assertEqual(flow, FLOW_DOCX)
+        self.assertEqual(cfg["docx_target"],
+                         os.path.join(self.cfg["docx_path"], "a.docx"))
+
+    def test_docx_flow_without_output_folder_fails_closed(self):
+        self.cfg["docx_path"] = ""
+        self.window.queue_table.add_files([self._pdf("a.pdf")])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        self.assertEqual(self.started, [])
+        self.assertEqual(self.window.queue_table.item(0, 1).text(), "Failed")
+
+    def test_docx_targets_do_not_collide(self):
+        self.window.queue_table.add_files(
+            [self._pdf("a.pdf", "x"), self._pdf("a.pdf", "y")])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        self.window.runner.finished.emit(
+            {"type": "result", "success": True, "output": "x"})
+        targets = [cfg["docx_target"] for _, cfg, _ in self.started]
+        self.assertEqual(len(targets), 2)
+        self.assertEqual(len(set(targets)), 2)
+
+    def test_engine_event_fills_motor_cell(self):
+        self.window.queue_table.add_files([self._pdf("a.pdf")])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        self.window.runner.event_received.emit(
+            {"type": "engine", "engine": "ocr"})
+        self.assertEqual(self.window.queue_table.item(0, 2).text(), "OCR")
+
+    def test_docx_finish_does_not_write_markdown(self):
+        self.window.queue_table.add_files([self._pdf("a.pdf")])
+        self.window.seg_docx.click()
+        self.window.process_queue()
+        out = os.path.join(self.cfg["docx_path"], "a.docx")
+        self.window.runner.finished.emit(
+            {"type": "result", "success": True, "output": out})
+        self.assertEqual(
+            glob.glob(os.path.join(self.tmp, "**", "*.md"), recursive=True), [])
+        self.assertIn("Salvo em", self.window.log_console.toPlainText())

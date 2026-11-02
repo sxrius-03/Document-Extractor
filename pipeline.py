@@ -7,7 +7,7 @@ from multiprocessing import Process, Queue
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from batch import _pool_worker, _resolve_formula_flag, _resolve_ocr_flag
-from config_schema import FLOW_MD, flow_accepts
+from config_schema import FLOW_DOCX, FLOW_MD, flow_accepts
 
 POLL_INTERVAL_MS = 100
 
@@ -58,11 +58,14 @@ class ExtractionRunner(QObject):
             args=(self._task_queue, self._queue, 0), daemon=True)
         self._proc.start()
 
-    def start(self, file_path, config_override=None):
+    def start(self, file_path, config_override=None, flow=FLOW_MD):
         """Valida ANTES de tocar no worker: um caminho ruim nao pode pagar o
         custo de resolver device/CUDA que `_pool_worker` faz na primeira vez
         que constroi um `DocumentConverter` novo (mesmo custo que o lote
-        headless so paga depois de `convert_batch` validar isfile/formato)."""
+        headless so paga depois de `convert_batch` validar isfile/formato).
+
+        No fluxo docx o destino (`docx_target`) ja vem pronto em
+        `config_override`: quem decide o nome e a GUI, nao o runner."""
         if self._busy:
             raise RuntimeError("Ja existe uma extracao em andamento")
         if not os.path.isfile(file_path):
@@ -70,20 +73,23 @@ class ExtractionRunner(QObject):
             self.finished.emit({"success": False,
                                 "error": f"Arquivo nao encontrado: {file_path}"})
             return
-        if not flow_accepts(FLOW_MD, file_path):
+        if not flow_accepts(flow, file_path):
             extension = os.path.splitext(file_path)[1].lower()
+            scope = " neste fluxo" if flow == FLOW_DOCX else ""
             self._busy = False
             self.finished.emit({"success": False,
-                                "error": f"Formato nao suportado: "
+                                "error": f"Formato nao suportado{scope}: "
                                          f"{extension or '(sem extensao)'}"})
             return
         self._ensure_worker()
         cfg = config_override or {}
         # o pool decide o converter pela combinacao (formula, ocr) resolvida
-        # -- "auto" cru chegaria como string truthy e ligaria os dois sempre
-        file_cfg = dict(cfg,
+        # -- "auto" cru chegaria como string truthy e ligaria os dois sempre.
+        # docx usa sempre o converter OCR do Docling (mesma regra do lote).
+        file_cfg = dict(cfg, flow=flow,
                         formula_enrichment=_resolve_formula_flag(cfg, file_path),
-                        ocr=_resolve_ocr_flag(cfg, file_path))
+                        ocr=True if flow == FLOW_DOCX
+                        else _resolve_ocr_flag(cfg, file_path))
         self._next_index += 1
         self._busy = True
         self._task_queue.put((file_path, self._next_index, None, file_cfg))

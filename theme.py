@@ -176,6 +176,33 @@ QPushButton#btn_process:disabled {{
     border-color: {t['color_border']};
 }}
 
+/* Seletor de fluxo: segmentado, sem cor nova. Marcado = acao (accent);
+   a ordem das regras importa: checked vence hover e disabled, focus vence checked */
+QPushButton#flow_segment {{
+    background: {t['color_surface']};
+    color: {t['color_ink_muted']};
+    border: 1px solid {t['color_border']};
+    border-radius: {t['radius_sm']};
+    padding: 6px 14px;
+    font-weight: 600;
+}}
+QPushButton#flow_segment:hover {{
+    color: {t['color_ink']};
+    border-color: {t['color_ink_muted']};
+}}
+QPushButton#flow_segment:disabled {{
+    color: {t['color_border']};
+    border-color: {t['color_surface']};
+}}
+QPushButton#flow_segment:checked {{
+    background: {t['color_accent']};
+    color: {t['color_accent_ink']};
+    border-color: {t['color_accent']};
+}}
+QPushButton#flow_segment:focus {{
+    border-color: {t['color_focus']};
+}}
+
 QRadioButton, QCheckBox {{
     background: transparent;
     color: {t['color_ink']};

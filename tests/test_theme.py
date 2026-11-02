@@ -85,6 +85,15 @@ class TestStylesheet(unittest.TestCase):
         # so o botao de processar leva a cor de acao; Browse fica secundario
         self.assertIn("QPushButton#btn_process", build_stylesheet())
 
+    def test_segmented_control_has_every_state(self):
+        qss = build_stylesheet()
+        for selector in ["QPushButton#flow_segment",
+                         "QPushButton#flow_segment:hover",
+                         "QPushButton#flow_segment:focus",
+                         "QPushButton#flow_segment:checked",
+                         "QPushButton#flow_segment:disabled"]:
+            self.assertIn(f"{selector} {{", qss)
+
     def test_no_raw_color_literal_outside_the_tokens(self):
         qss = build_stylesheet()
         used = set(re.findall(r"#[0-9a-fA-F]{6}", qss))

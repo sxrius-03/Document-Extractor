@@ -4,6 +4,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QScrollArea, QProgressBar, QPushButton, QFileDialog, QCheckBox, QMenu,
+    QButtonGroup, QLabel,
 )
 from PyQt6.QtGui import QIcon
 
@@ -11,7 +12,8 @@ from batch import (
     _already_converted, _destination, _load_resume_log, _record_conversion,
     _resume_log_path, expand_inputs,
 )
-from config_schema import FLOW_MD, flow_accepts
+from config_schema import FLOW_DOCX, FLOW_MD, flow_accepts
+from engines.to_docx import unique_docx_path
 from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
@@ -20,8 +22,20 @@ from theme import build_stylesheet
 
 # Filtro do diálogo de arquivos por fluxo; "Todos" fica de fora do dict porque
 # vale para qualquer fluxo. flow_accepts continua decidindo o que entra.
-FLOW_FILTERS = {FLOW_MD: "Documentos (*.pdf *.docx *.pptx *.sdocx *.spd)"}
+FLOW_FILTERS = {
+    FLOW_MD: "Documentos (*.pdf *.docx *.pptx *.sdocx *.spd)",
+    FLOW_DOCX: "Imagens e PDF (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp)",
+}
 ALL_FILTER = "Todos (*.*)"
+
+# Texto ao lado do seletor: diz o que o fluxo ativo faz, em uma linha
+FLOW_HINTS = {
+    FLOW_MD: "Documento vira Markdown; imagens vao para a pasta imagens",
+    FLOW_DOCX: "PDF ou imagem vira DOCX editavel, com estilos do Word",
+}
+
+# Coluna Motor: o evento "engine" do worker vira um rotulo curto
+ENGINE_LABELS = {"layout": "Layout", "ocr": "OCR"}
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -53,7 +67,49 @@ class MainWindow(QMainWindow):
         self.splitter.setCollapsible(0, False)
         self.splitter.setCollapsible(1, False)
 
-        self.setCentralWidget(self.splitter)
+        central = QWidget()
+        column = QVBoxLayout(central)
+        column.addWidget(self._build_flow_bar())
+        column.addWidget(self.splitter)
+        self.setCentralWidget(central)
+        self.set_flow(FLOW_MD)
+
+    def _build_flow_bar(self):
+        """Seletor de fluxo no topo: troca o painel esquerdo e a coluna Motor."""
+        self.seg_md = QPushButton("Markdown")
+        # → e a seta de "PDF -> DOCX"; escape para o literal ficar ASCII
+        self.seg_docx = QPushButton("PDF → DOCX")
+        self.flow_group = QButtonGroup(self)
+        for button in (self.seg_md, self.seg_docx):
+            button.setCheckable(True)
+            # a QSS mira este objectName para os estados do seletor
+            button.setObjectName("flow_segment")
+            self.flow_group.addButton(button)
+        self.seg_md.clicked.connect(lambda: self.set_flow(FLOW_MD))
+        self.seg_docx.clicked.connect(lambda: self.set_flow(FLOW_DOCX))
+
+        self.lbl_flow_hint = QLabel()
+        row = QHBoxLayout()
+        row.setContentsMargins(8, 8, 8, 0)
+        row.addWidget(self.seg_md)
+        row.addWidget(self.seg_docx)
+        row.addSpacing(12)
+        row.addWidget(self.lbl_flow_hint, 1)
+        bar = QWidget()
+        bar.setLayout(row)
+        return bar
+
+    def set_flow(self, flow):
+        """Troca o fluxo ativo e propaga para a fila, o painel e o filtro.
+
+        O marcado e setado pelo botao que vai ficar ativo: o grupo exclusivo
+        nao deixa desmarcar o unico marcado, entao a ordem aqui importa.
+        """
+        self.flow = flow
+        (self.seg_docx if flow == FLOW_DOCX else self.seg_md).setChecked(True)
+        self.lbl_flow_hint.setText(FLOW_HINTS[flow])
+        self.queue_table.set_flow(flow)
+        self.settings_panel.set_flow(flow)
 
     def _build_left_panel(self):
         self.settings_panel = SettingsPanel()
@@ -108,6 +164,9 @@ class MainWindow(QMainWindow):
         # (raiz do destino, log carregado) -- recarrega so quando a raiz muda,
         # nao a cada linha da fila
         self._resume_cache = (None, {})
+        # alvos DOCX ja dados nesta janela: dois a.pdf de pastas diferentes
+        # ganham nomes distintos (a.docx, a-2.docx)
+        self._docx_claimed = {}
 
         self.runner = ExtractionRunner(self)
         self.runner.event_received.connect(self._on_event)
@@ -146,7 +205,7 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "Escolher pasta")
         if not folder:
             return
-        added = self.queue_table.add_files(expand_inputs([folder]))
+        added = self.queue_table.add_files(expand_inputs([folder], self.flow))
         self.log_console.append_event({
             "type": "log", "level": "info",
             "message": f"{len(added)} arquivo(s) adicionados de {folder}"})
@@ -156,6 +215,12 @@ class MainWindow(QMainWindow):
             if event["total"]:
                 self.progress_bar.setValue(
                     int(event["current"] / event["total"] * 100))
+            return
+        if event["type"] == "engine":
+            # informativo: so preenche a coluna Motor da linha em andamento
+            if self._current_row is not None:
+                self.queue_table.set_engine(
+                    self._current_row, ENGINE_LABELS.get(event.get("engine"), ""))
             return
         self.log_console.append_event(event)
 
@@ -169,38 +234,63 @@ class MainWindow(QMainWindow):
         if self._current_row is not None:
             source = self.queue_table.file_paths()[self._current_row]
             if result.get("success"):
-                self._save_markdown(source, result.get("text") or "")
+                if self.flow == FLOW_DOCX:
+                    # o worker ja gravou o DOCX: aqui so registra
+                    self._log_docx_saved(source, result.get("output") or "")
+                else:
+                    self._save_markdown(source, result.get("text") or "")
             self.queue_table.set_status(
                 self._current_row, "Done" if result.get("success") else "Failed")
             self._current_row = None
         # um arquivo que falhou nao interrompe a fila: o proximo segue
         self._start_next()
 
-    def _resume_done_log(self, target_dir):
+    def _output_key(self):
+        """Chave do config que guarda a pasta de saida do fluxo ativo."""
+        return "docx_path" if self.flow == FLOW_DOCX else "md_path"
+
+    def _resume_done_log(self, target_dir, flow):
         """Log de conversoes bem-sucedidas na raiz do destino, cacheado
-        enquanto a raiz nao muda -- sem isto, uma fila de milhares de linhas
-        reabriria o arquivo de log uma vez por linha."""
+        enquanto a raiz e o fluxo nao mudam -- sem isto, uma fila de milhares
+        de linhas reabriria o arquivo de log uma vez por linha."""
         if not target_dir:
             return {}
-        cached_dir, cached_log = self._resume_cache
-        if cached_dir == target_dir:
+        cached_key, cached_log = self._resume_cache
+        if cached_key == (target_dir, flow):
             return cached_log
-        done = _load_resume_log(_resume_log_path(target_dir))
-        self._resume_cache = (target_dir, done)
+        done = _load_resume_log(_resume_log_path(target_dir), flow)
+        self._resume_cache = ((target_dir, flow), done)
         return done
 
     def _target_dir(self, source_path):
         """Pasta de destino deste arquivo.
 
         Arquivo vindo de uma pasta arrastada reproduz o subcaminho dela dentro
-        de md_path; arquivo avulso cai direto em md_path, como sempre. Mesma
-        regra do lote headless — dividir isso em duas implementacoes so faria
-        GUI e CLI divergirem.
+        da pasta de saida do fluxo; arquivo avulso cai direto nela, como
+        sempre. Mesma regra do lote headless — dividir isso em duas
+        implementacoes so faria GUI e CLI divergirem.
         """
         config = load_merged_config()
-        base = config["md_path"] or os.path.dirname(source_path)
+        base = config[self._output_key()] or os.path.dirname(source_path)
         return _destination(source_path,
                             self.queue_table.root_for(source_path), base)
+
+    def _log_docx_saved(self, source_path, output):
+        """Registra o DOCX que o worker gravou e, com retomada ligada, o log
+        de conversoes do fluxo docx (chave propria, fora do Markdown)."""
+        self.log_console.append_event({
+            "type": "log", "level": "info", "message": f"Salvo em {output}"})
+        docx_root = load_merged_config()["docx_path"]
+        if docx_root and self.chk_resume.isChecked():
+            _record_conversion(_resume_log_path(docx_root), source_path, FLOW_DOCX)
+            self._resume_cache = (None, {})
+
+    def _skip_row(self, row, message, level="warn"):
+        """Linha que nao roda neste fluxo: Failed com um aviso no log. A fila
+        segue -- uma linha ruim nao pode parar as demais."""
+        self.queue_table.set_status(row, "Failed")
+        self.log_console.append_event({
+            "type": "log", "level": level, "message": message})
 
     def _save_markdown(self, source_path, text):
         """Grava o Markdown extraido em md_path.
@@ -263,19 +353,35 @@ class MainWindow(QMainWindow):
     def _set_running(self, running):
         self.btn_process.setEnabled(not running)
         self.btn_cancel.setEnabled(running)
+        # o fluxo nao troca no meio de uma execucao: worker e fila sao de um so
+        self.seg_md.setEnabled(not running)
+        self.seg_docx.setEnabled(not running)
 
     def _start_next(self):
         """Dispara a proxima linha ainda em 'Queued'. Sem nenhuma, para.
 
-        Com o checkbox de retomada marcado, linha cuja fonte ja convertida
-        com sucesso (e sem mudanca desde entao) vira 'Done' sem rodar nada --
-        so avanca pra proxima, no mesmo laco.
+        Linha que o fluxo ativo nao aceita vira 'Failed' com aviso e a fila
+        segue. Com o checkbox de retomada marcado, linha cuja fonte ja
+        convertida com sucesso neste fluxo (e sem mudanca desde entao) vira
+        'Done' sem rodar nada -- so avanca pra proxima, no mesmo laco.
         """
-        target_dir = load_merged_config()["md_path"]
-        done_log = (self._resume_done_log(target_dir)
-                   if self.chk_resume.isChecked() else {})
+        flow = self.flow
+        config = load_merged_config()
+        target_dir = config[self._output_key()]
+        done_log = (self._resume_done_log(target_dir, flow)
+                    if self.chk_resume.isChecked() else {})
         for row, path in enumerate(self.queue_table.file_paths()):
             if self.queue_table.item(row, 1).text() != "Queued":
+                continue
+            # o fluxo md segue como sempre: o runner recusa o formato errado
+            # com "Formato nao suportado" e a linha vira Failed do mesmo jeito
+            if flow == FLOW_DOCX and not flow_accepts(flow, path):
+                self._skip_row(row, f"{path} ignorado neste fluxo")
+                continue
+            if flow == FLOW_DOCX and not target_dir:
+                # fail closed: sem docx_path nao grava DOCX ao lado da origem
+                self._skip_row(row, "Pasta de destino do DOCX nao configurada: "
+                                    "defina docx_path", level="error")
                 continue
             if done_log and _already_converted(done_log, path):
                 self.queue_table.set_status(row, "Done")
@@ -287,10 +393,16 @@ class MainWindow(QMainWindow):
             self.queue_table.set_status(row, "Running")
             self.progress_bar.setValue(0)
             self._set_running(True)
-            # o worker precisa do destino ja espelhado: e de md_path que ele
-            # deriva a subpasta das imagens recortadas
-            self.runner.start(path, config_override=dict(
-                load_merged_config(), md_path=self._target_dir(path)))
+            if flow == FLOW_DOCX:
+                target = unique_docx_path(self._target_dir(path), path,
+                                          self._docx_claimed)
+                self.runner.start(path, config_override=dict(
+                    config, docx_target=target), flow=FLOW_DOCX)
+            else:
+                # o worker precisa do destino ja espelhado: e de md_path que ele
+                # deriva a subpasta das imagens recortadas
+                self.runner.start(path, config_override=dict(
+                    config, md_path=self._target_dir(path)))
             return
         self._set_running(False)
 
