@@ -183,5 +183,39 @@ class TestAppendDocling(unittest.TestCase):
         self.assertIn("linha solta", [p.text for p in word.paragraphs])
 
 
+    def _page_text(self, page_no, text):
+        from docling_core.types.doc import BoundingBox, DocItemLabel, ProvenanceItem
+
+        prov = ProvenanceItem(page_no=page_no, bbox=BoundingBox(l=0, t=0, r=1, b=1),
+                              charspan=(0, len(text)))
+        self.doc.add_text(label=DocItemLabel.TEXT, text=text, prov=prov)
+
+    def test_append_docling_page_break_between_pages(self):
+        self._page_text(1, "pagina um")
+        self._page_text(2, "pagina dois")
+        word = self._append()
+
+        self.assertEqual(word.element.body.xml.count('w:type="page"'), 1)
+
+    def test_append_docling_page_break_across_chunks(self):
+        from docling_core.types.doc import (
+            BoundingBox, DocItemLabel, DoclingDocument, ProvenanceItem,
+        )
+        from engines.to_docx import append_docling
+
+        self._page_text(19, "fim do bloco um")
+        word = docx.Document()
+        last_page = append_docling(word, self.doc, self._emit)
+        self.assertEqual(last_page, 19)
+
+        second = DoclingDocument(name="bloco dois")
+        prov = ProvenanceItem(page_no=20, bbox=BoundingBox(l=0, t=0, r=1, b=1),
+                              charspan=(0, 5))
+        second.add_text(label=DocItemLabel.TEXT, text="inicio do bloco dois", prov=prov)
+        append_docling(word, second, self._emit, last_page=last_page)
+
+        self.assertEqual(word.element.body.xml.count('w:type="page"'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

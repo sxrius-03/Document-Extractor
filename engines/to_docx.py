@@ -98,17 +98,18 @@ def _append_picture(word, item, doc, emit):
     word.add_paragraph().add_run().add_picture(buffer, width=min(usable, natural))
 
 
-def append_docling(word, doc, emit):
+def append_docling(word, doc, emit, last_page=None):
     """Escreve um DoclingDocument em `word` (docx.Document) na ordem de leitura.
 
     Titulos, listas, tabelas e figuras viram estilos/objetos Word de verdade;
     o resto vira paragrafo. Quebra de pagina quando a pagina do item muda.
+    `last_page` carrega a pagina anterior entre blocos (chunks); devolve a
+    ultima pagina vista para o proximo bloco.
     """
     from docling_core.types.doc import (
         ListItem, PictureItem, SectionHeaderItem, TableItem, TitleItem,
     )
 
-    last_page = None
     for item, _level in doc.iterate_items():
         prov = getattr(item, "prov", None)
         page = prov[0].page_no if prov else None
@@ -134,6 +135,7 @@ def append_docling(word, doc, emit):
             _append_picture(word, item, doc, emit)
         elif getattr(item, "text", ""):
             word.add_paragraph(item.text)
+    return last_page
 
 
 def _page_count(path):
@@ -179,10 +181,11 @@ def convert_with_docling(src, cfg, emit, converter=None):
         blocks = [(1, total)]
 
     word = docx.Document()
+    last_page = None
     for start, end in blocks:
         kwargs = {} if len(blocks) == 1 else {"page_range": (start, end)}
         result = converter.convert(src, **kwargs)
-        append_docling(word, result.document, emit)
+        last_page = append_docling(word, result.document, emit, last_page=last_page)
         emit(type="progress", current=end, total=total)
         del result
         gc.collect()
