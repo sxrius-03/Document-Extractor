@@ -11,6 +11,7 @@ Roteamento por arquivo:
 import gc
 import io
 import os
+import tempfile
 
 import docx
 import pypdfium2 as pdfium
@@ -25,6 +26,8 @@ ROUTE_OCR = "ocr"
 PX_PER_INCH = 144
 # ponytail: blocos fixos de 20 paginas como no parser.py; sem ajuste por memoria.
 MAX_PAGES_WHOLE = 20
+# Limite de caminho do Windows sem o prefixo longo (260), com folga.
+MAX_PATH = 240
 
 
 def _page_has_text(page):
@@ -190,3 +193,75 @@ def convert_with_docling(src, cfg, emit, converter=None):
         del result
         gc.collect()
     return word
+
+
+def unique_docx_path(dest_dir, src, claimed):
+    """`<stem>.docx` em `dest_dir`, sem colidir com outra origem da mesma
+    execucao. `claimed` mapeia alvo -> origem e e reaproveitado pela chamada.
+
+    ponytail: so enxerga colisao da mesma execucao; um DOCX de execucao
+    anterior com outra origem e sobrescrito, como o .md hoje.
+    """
+    stem = os.path.splitext(os.path.basename(src))[0]
+    room_dir = len(os.path.join(dest_dir, ""))
+    number = 1
+    while True:
+        suffix = "" if number == 1 else f"-{number}"
+        room = MAX_PATH - room_dir - len(".docx") - len(suffix)
+        candidate = os.path.join(dest_dir, stem[:max(room, 1)] + suffix + ".docx")
+        if claimed.get(candidate, src) == src:
+            claimed[candidate] = src
+            return candidate
+        number += 1
+
+
+def _error_message(error, target):
+    if isinstance(error, PermissionError):
+        return (f"Sem permissao para gravar {target}: feche o arquivo "
+                f"se ele estiver aberto no Word.")
+    return f"Falha na conversao: {str(error) or type(error).__name__}"
+
+
+def convert_to_docx(src, target, cfg, emit, converter=None):
+    """PDF/imagem -> DOCX em `target`. Nunca levanta: falha vira
+    `success False` com mensagem. Grava num temporario vizinho e so troca
+    para `target` quando o arquivo ficou completo (nunca DOCX pela metade).
+    """
+    warnings = []
+
+    def tracked(**event):
+        if event.get("type") == "log" and event.get("level") == "warn":
+            warnings.append(event.get("message"))
+        emit(**event)
+
+    engine = None
+    tmp = None
+    try:
+        if detect_kind(src) not in ("pdf", "image"):
+            raise ValueError("Formato nao suportado neste fluxo")
+        route = route_for(src)
+        engine = "layout" if route == ROUTE_LAYOUT else "ocr"
+        emit(type="engine", engine=engine)
+        handle, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(target)),
+                                       prefix=".docx-", suffix=".tmp")
+        os.close(handle)
+        if route == ROUTE_LAYOUT:
+            convert_layout(src, tmp, tracked)
+        else:
+            convert_with_docling(src, cfg, tracked, converter=converter).save(tmp)
+        os.replace(tmp, target)
+        tmp = None
+        return {"success": True, "output": target, "error": None,
+                "engine": engine, "warnings": warnings}
+    except Exception as error:
+        return {"success": False, "output": None,
+                "error": _error_message(error, target),
+                "engine": engine, "warnings": warnings}
+    finally:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                # temporario ja sumiu ou esta preso: nao muda o resultado
+                # da conversao, que ja foi reportado acima
+                pass

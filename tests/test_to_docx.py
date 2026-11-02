@@ -217,5 +217,118 @@ class TestAppendDocling(unittest.TestCase):
         self.assertEqual(word.element.body.xml.count('w:type="page"'), 1)
 
 
+class TestUniqueDocxPath(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_names_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_unique_docx_path_collision(self):
+        from engines.to_docx import unique_docx_path
+
+        claimed = {}
+        pdf = os.path.join(self.dir, "a.pdf")
+        png = os.path.join(self.dir, "a.png")
+        first = unique_docx_path(self.dir, pdf, claimed)
+        second = unique_docx_path(self.dir, png, claimed)
+        self.assertEqual(os.path.basename(first), "a.docx")
+        self.assertEqual(os.path.basename(second), "a-2.docx")
+        # mesma origem reprocessada reaproveita o proprio alvo
+        self.assertEqual(unique_docx_path(self.dir, pdf, claimed), first)
+
+    def test_unique_docx_path_long_unicode_name(self):
+        from engines.to_docx import unique_docx_path
+
+        long_name = "Exercício de Inglês com espaços " * 12
+        claimed = {}
+        first = unique_docx_path(self.dir, os.path.join(self.dir, long_name + ".pdf"), claimed)
+        second = unique_docx_path(self.dir, os.path.join(self.dir, long_name + "x.pdf"), claimed)
+        for path in (first, second):
+            self.assertLessEqual(len(path), 240)
+            self.assertTrue(path.endswith(".docx"))
+        self.assertNotEqual(first, second)
+
+
+class TestConvertToDocx(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_docx_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.events = []
+
+    def _emit(self, **event):
+        self.events.append(event)
+
+    def _convert(self, src, target):
+        from engines.to_docx import convert_to_docx
+
+        return convert_to_docx(src, target, {}, self._emit)
+
+    def _assert_failed_cleanly(self, result, target, src_name):
+        self.assertFalse(result["success"])
+        self.assertTrue(result["error"])
+        self.assertIsNone(result["output"])
+        self.assertFalse(os.path.exists(target))
+        self.assertEqual(os.listdir(self.dir), [src_name])
+
+    def test_layout_writes_file_and_reports_engine(self):
+        target = os.path.join(self.dir, "saida.docx")
+        result = self._convert(SAMPLE_PDF, target)
+        self.assertTrue(result["success"], result["error"])
+        self.assertEqual(result["engine"], "layout")
+        self.assertEqual(result["output"], target)
+        self.assertTrue(docx.Document(target).paragraphs)
+        self.assertEqual(os.listdir(self.dir), ["saida.docx"])
+        self.assertIn({"type": "engine", "engine": "layout"}, self.events)
+
+    def test_encrypted_pdf_fails_with_message_and_does_not_raise(self):
+        """Review Focus 1: PDF protegido por senha nao derruba o lote."""
+        import fitz
+
+        src = os.path.join(self.dir, "cifrado.pdf")
+        doc = fitz.open(SAMPLE_PDF)
+        doc.save(src, encryption=fitz.PDF_ENCRYPT_AES_256,
+                 owner_pw="dono", user_pw="usuario")
+        doc.close()
+        target = os.path.join(self.dir, "saida.docx")
+        self._assert_failed_cleanly(self._convert(src, target), target, "cifrado.pdf")
+
+    def test_corrupt_pdf_fails_with_message_and_does_not_raise(self):
+        """Review Focus 1: PDF corrompido vira falha com mensagem."""
+        src = os.path.join(self.dir, "quebrado.pdf")
+        with open(src, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"lixo" * 50)
+        target = os.path.join(self.dir, "saida.docx")
+        self._assert_failed_cleanly(self._convert(src, target), target, "quebrado.pdf")
+
+    def test_locked_target_keeps_original_and_cites_path(self):
+        """Review Focus 3: DOCX aberto no Word (PermissionError no replace)."""
+        from unittest.mock import patch
+
+        target = os.path.join(self.dir, "saida.docx")
+        with open(target, "wb") as handle:
+            handle.write(b"ORIGINAL")
+        with patch("engines.to_docx.os.replace",
+                   side_effect=PermissionError(13, "acesso negado")):
+            result = self._convert(SAMPLE_PDF, target)
+        self.assertFalse(result["success"])
+        self.assertIn(target, result["error"])
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), b"ORIGINAL")
+        self.assertEqual(os.listdir(self.dir), ["saida.docx"])
+
+    def test_long_unicode_path_writes_within_windows_limit(self):
+        """Review Focus 4: nome com acento e pasta longa nao estouram 240."""
+        from engines.to_docx import unique_docx_path
+
+        src = os.path.join(self.dir, "Exercício de Inglês com acentuação e espaços " * 3 + ".pdf")
+        shutil.copy(SAMPLE_PDF, src)
+        dest_dir = os.path.join(self.dir, "d" * 100, "e" * 60)
+        os.makedirs(dest_dir)
+        target = unique_docx_path(dest_dir, src, {})
+        result = self._convert(src, target)
+        self.assertTrue(result["success"], result["error"])
+        self.assertLessEqual(len(target), 240)
+        self.assertTrue(os.path.isfile(target))
+
+
 if __name__ == "__main__":
     unittest.main()

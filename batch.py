@@ -22,7 +22,8 @@ import sys
 from multiprocessing import Process, Queue
 
 import config_schema
-from config_schema import FLOW_MD, flow_accepts
+from config_schema import FLOW_DOCX, FLOW_MD, flow_accepts
+from engines.to_docx import unique_docx_path
 
 # Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
 DEFAULT_TIMEOUT_S = 1800
@@ -41,10 +42,12 @@ def _resume_log_path(target_dir):
     return os.path.join(target_dir, RESUME_LOG_NAME) if target_dir else None
 
 
-def _load_resume_log(log_path):
+def _load_resume_log(log_path, flow=FLOW_MD):
     """Ultimo sucesso por caminho de origem: mtime da fonte na hora em que
     deu certo. Fonte editada depois disso volta a converter -- resumir nao
     e "arquivo existe", e "arquivo nao mudou desde que funcionou".
+
+    Registro sem campo `flow` e do fluxo md (log anterior ao fluxo docx).
     """
     done = {}
     if not log_path or not os.path.isfile(log_path):
@@ -58,11 +61,13 @@ def _load_resume_log(log_path):
                 entry = json.loads(line)
             except ValueError:
                 continue
+            if entry.get("flow", FLOW_MD) != flow:
+                continue
             done[entry["input"]] = entry["mtime"]
     return done
 
 
-def _record_conversion(log_path, source_path):
+def _record_conversion(log_path, source_path, flow=FLOW_MD):
     """Acrescenta uma linha. Nunca reescreve o arquivo inteiro -- um lote de
     milhares de itens nao pode reler+regravar tudo a cada conversao.
 
@@ -74,7 +79,7 @@ def _record_conversion(log_path, source_path):
         mtime = os.path.getmtime(source_path)
     except OSError:
         return
-    entry = {"input": os.path.abspath(source_path), "mtime": mtime}
+    entry = {"input": os.path.abspath(source_path), "mtime": mtime, "flow": flow}
     with open(log_path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
@@ -82,6 +87,16 @@ def _record_conversion(log_path, source_path):
 def _already_converted(done_log, source_path):
     logged = done_log.get(os.path.abspath(source_path))
     return logged is not None and logged >= os.path.getmtime(source_path)
+
+
+def _docx_worker(file_path, queue, config_override=None):
+    """Fluxo docx no processo isolado: mesmo contrato do parser_worker
+    (eventos ate um {"type": "result"} terminador)."""
+    from engines.to_docx import convert_to_docx
+
+    res = convert_to_docx(file_path, config_override["docx_target"],
+                          config_override, lambda **event: queue.put(event))
+    queue.put({"type": "result", **res})
 
 
 def _run_one(path, on_event=None, config_override=None,
@@ -92,10 +107,14 @@ def _run_one(path, on_event=None, config_override=None,
     luxo: os modelos do Docling derrubam o processo com segfault e OOM, e um
     lote de centenas de arquivos vai encontrar isso.
     """
-    from engines.parser import parser_worker
+    if (config_override or {}).get("flow") == FLOW_DOCX:
+        worker = _docx_worker
+    else:
+        from engines.parser import parser_worker
+        worker = parser_worker
 
     result_queue = Queue()
-    proc = Process(target=parser_worker,
+    proc = Process(target=worker,
                    args=(path, result_queue, config_override), daemon=True)
     proc.start()
 
@@ -163,9 +182,14 @@ def _resolve_ocr_flag(cfg, path):
 
 
 def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
-                  timeout=DEFAULT_TIMEOUT_S, workers=None, resume=False):
-    """Converte cada caminho para Markdown. Devolve uma lista de dicts com
+                  timeout=DEFAULT_TIMEOUT_S, workers=None, resume=False,
+                  flow=FLOW_MD):
+    """Converte cada caminho para Markdown (`flow="md"`) ou DOCX
+    (`flow="docx"`, PDF/imagem). Devolve uma lista de dicts com
     `input`, `success`, `output` e `error`.
+
+    No fluxo docx a pasta de saida e `docx_path` (ou `md_dir`, se vier), e o
+    nome do arquivo sai de `unique_docx_path`.
 
     Cada item de `paths` e um caminho, ou o par `(caminho, raiz)` que
     `_expand` produz para entradas que eram pastas.
@@ -189,16 +213,18 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
     cfg = config_schema.load_config()
     if overrides:
         cfg.update({k: v for k, v in overrides.items() if v is not None})
+    output_key = "md_path" if flow == FLOW_MD else "docx_path"
     if md_dir:
-        cfg["md_path"] = os.path.abspath(md_dir)
+        cfg[output_key] = os.path.abspath(md_dir)
     # de proposito NAO grava: um lote com --out nao pode repontar a pasta
     # padrao da GUI
-    target_dir = cfg["md_path"]
+    target_dir = cfg[output_key]
     if target_dir:
         os.makedirs(target_dir, exist_ok=True)
 
     log_path = _resume_log_path(target_dir) if resume else None
-    done_log = _load_resume_log(log_path) if resume else {}
+    done_log = _load_resume_log(log_path, flow) if resume else {}
+    claimed = {}  # alvo DOCX -> origem, so para esta chamada
 
     # aceita caminho solto e par (caminho, raiz) na mesma lista
     entries = [item if isinstance(item, tuple) else (item, None)
@@ -220,12 +246,21 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
               "output": entry["output"], "error": entry["error"],
               "skipped": entry.get("skipped", False)})
         if log_path and entry["success"] and not entry.get("skipped"):
-            _record_conversion(log_path, path)
+            _record_conversion(log_path, path, flow)
 
     def write_output(path, index, destination, outcome):
         """.md em disco a partir do outcome de um worker; devolve o entry
         pronto pra `finish`. Compartilhado pelos dois caminhos (legado e
-        pool) pra nao duplicar a logica de escrita."""
+        pool) pra nao duplicar a logica de escrita.
+
+        No fluxo docx o worker ja gravou o arquivo: aqui so repassa.
+        """
+        if flow == FLOW_DOCX:
+            success = bool(outcome.get("success"))
+            return {"input": path, "success": success,
+                    "output": outcome.get("output") if success else None,
+                    "error": None if success
+                    else outcome.get("error") or "Falha sem mensagem"}
         if not outcome.get("success"):
             return {"input": path, "success": False, "output": None,
                    "error": outcome.get("error") or "Falha sem mensagem"}
@@ -252,30 +287,40 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                 "error": f"Arquivo nao encontrado: {path}"})
             continue
 
-        if not flow_accepts(FLOW_MD, path):
+        if not flow_accepts(flow, path):
             extension = os.path.splitext(path)[1].lower()
+            scope = " neste fluxo" if flow == FLOW_DOCX else ""
             finish(path, index, {
                 "input": path, "success": False, "output": None,
-                "error": f"Formato nao suportado: "
+                "error": f"Formato nao suportado{scope}: "
                          f"{extension or '(sem extensao)'}"})
             continue
 
         # o destino precisa existir ANTES da conversao: o worker deriva de
         # md_path a pasta onde grava as imagens recortadas
         destination = _destination(path, root, target_dir)
-
-        if done_log and _already_converted(done_log, path):
+        if flow == FLOW_DOCX:
+            target = unique_docx_path(destination, path, claimed)
+        else:
             target = os.path.join(
                 destination, os.path.splitext(os.path.basename(path))[0] + ".md")
+
+        if done_log and _already_converted(done_log, path):
             finish(path, index, {"input": path, "success": True,
                                  "output": target, "error": None,
                                  "skipped": True})
             continue
 
         os.makedirs(destination, exist_ok=True)
-        file_cfg = dict(cfg, md_path=destination,
-                        formula_enrichment=_resolve_formula_flag(cfg, path),
-                        ocr=_resolve_ocr_flag(cfg, path))
+        if flow == FLOW_DOCX:
+            # ocr=True: o fluxo docx usa sempre o converter OCR do Docling
+            # (o layout do pdf2docx nao usa modelo)
+            file_cfg = dict(cfg, flow=flow, docx_target=target, ocr=True,
+                            formula_enrichment=_resolve_formula_flag(cfg, path))
+        else:
+            file_cfg = dict(cfg, flow=flow, md_path=destination,
+                            formula_enrichment=_resolve_formula_flag(cfg, path),
+                            ocr=_resolve_ocr_flag(cfg, path))
         runnable.append((path, index, destination, file_cfg))
 
     if not runnable:
@@ -354,9 +399,16 @@ def _pool_worker(task_queue, result_queue, worker_id):
             result_queue.put({**event, "index": _index, "worker": worker_id})
 
         try:
+            # ponytail: no fluxo docx o converter OCR e montado mesmo quando a
+            # rota e layout; custo de uma vez por worker, pool ja reusa
             conv = get_converter(file_cfg.get("formula_enrichment"), file_cfg.get("ocr"))
-            outcome = parse_document(path, on_event=tag,
-                                     config_override=file_cfg, converter=conv)
+            if file_cfg.get("flow") == FLOW_DOCX:
+                from engines.to_docx import convert_to_docx
+                outcome = convert_to_docx(path, file_cfg["docx_target"], file_cfg,
+                                          lambda **event: tag(event), converter=conv)
+            else:
+                outcome = parse_document(path, on_event=tag,
+                                         config_override=file_cfg, converter=conv)
         except Exception as error:
             outcome = {"success": False, "error": f"Worker crashed: {error}"}
         result_queue.put({"type": "file_result", "index": index,
@@ -501,6 +553,9 @@ def main(argv=None, stdout=None, stderr=None):
                              "(default: md_path do config.json)")
     parser.add_argument("--device", choices=["auto", "cpu", "gpu"])
     parser.add_argument("--threads", type=int)
+    parser.add_argument("--to", choices=["md", "docx"], default=FLOW_MD,
+                        help="md: documento -> Markdown (default). docx: "
+                             "PDF/imagem -> DOCX editavel")
     parser.add_argument("--json", action="store_true",
                         help="saida legivel por maquina")
     parser.add_argument("--progress", action="store_true",
@@ -535,7 +590,7 @@ def main(argv=None, stdout=None, stderr=None):
                              "lote inteiro")
     args = parser.parse_args(argv)
 
-    paths = expand_inputs(args.inputs)
+    paths = expand_inputs(args.inputs, flow=args.to)
     if not paths:
         # falha fechada: lote vazio e erro, nao sucesso silencioso
         print("Nenhum arquivo de entrada encontrado.", file=stderr)
@@ -582,7 +637,8 @@ def main(argv=None, stdout=None, stderr=None):
     try:
         results = convert_batch(paths, md_dir=args.md_dir, on_event=listener,
                                 overrides=overrides, timeout=args.timeout,
-                                workers=args.workers or None, resume=args.resume)
+                                workers=args.workers or None, resume=args.resume,
+                                flow=args.to)
     finally:
         if progress_handle is not None:
             progress_handle.close()

@@ -435,3 +435,172 @@ class TestFolderMirroring(unittest.TestCase):
             batch.convert_batch([os.path.join(self.src, "Unidade I", "a.pdf")],
                                 md_dir=self.out)
         self.assertEqual(os.listdir(self.out), ["a.md"])
+
+
+SAMPLE_PDF = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "Present Perfect x Present Perfect Continuous.pdf")
+
+
+def _run_inline(path, on_event=None, config_override=None, **_):
+    """Dublê do _run_one do fluxo docx: mesma funcao, sem subprocesso."""
+    from engines.to_docx import convert_to_docx
+
+    return convert_to_docx(path, config_override["docx_target"], config_override,
+                           lambda **event: on_event(event) if on_event else None)
+
+
+class TestDocxFlow(unittest.TestCase):
+    """Fluxo PDF/imagem -> DOCX pela API de lote (flow="docx")."""
+
+    def setUp(self):
+        self.src = tempfile.mkdtemp(prefix="de_docxsrc_")
+        self.out = tempfile.mkdtemp(prefix="de_docxout_")
+        self.addCleanup(shutil.rmtree, self.src, True)
+        self.addCleanup(shutil.rmtree, self.out, True)
+
+    def _file(self, name, data):
+        path = os.path.join(self.src, name)
+        with io.open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def _sample(self, name):
+        path = os.path.join(self.src, name)
+        shutil.copy(SAMPLE_PDF, path)
+        return path
+
+    def _encrypted(self, name):
+        import fitz
+
+        path = os.path.join(self.src, name)
+        doc = fitz.open(SAMPLE_PDF)
+        doc.save(path, encryption=fitz.PDF_ENCRYPT_AES_256,
+                 owner_pw="dono", user_pw="usuario")
+        doc.close()
+        return path
+
+    def test_unsupported_formats_are_rejected_and_the_rest_runs(self):
+        import zipfile
+
+        docx_path = os.path.join(self.src, "nota.docx")
+        with zipfile.ZipFile(docx_path, "w") as archive:
+            archive.writestr("word/document.xml", "x")
+        with patch.object(batch, "_run_one", side_effect=_run_inline) as run:
+            results = batch.convert_batch([docx_path, self._sample("a.pdf")],
+                                          md_dir=self.out, flow="docx")
+        self.assertFalse(results[0]["success"])
+        self.assertIn("neste fluxo", results[0]["error"])
+        self.assertTrue(results[1]["success"], results[1]["error"])
+        run.assert_called_once()
+
+    def test_empty_or_garbage_png_is_unsupported_and_never_runs(self):
+        """Review Focus 2: 0 bytes ou lixo com nome .png nao vira arquivo valido."""
+        empty = self._file("vazio.png", b"")
+        garbage = self._file("lixo.png", b"isto nao e uma imagem" * 3)
+        with patch.object(batch, "_run_one") as run:
+            results = batch.convert_batch([empty, garbage], md_dir=self.out, flow="docx")
+        run.assert_not_called()
+        for result in results:
+            self.assertFalse(result["success"])
+            self.assertIn("Formato nao suportado", result["error"])
+
+    def test_broken_pdfs_fail_alone_and_the_queue_goes_on(self):
+        """Review Focus 1, com subprocesso real: o lote segue apos PDF ruim."""
+        results = batch.convert_batch(
+            [self._encrypted("cifrado.pdf"),
+             self._file("quebrado.pdf", b"%PDF-1.4\n" + b"lixo" * 50),
+             self._sample("bom.pdf")],
+            md_dir=self.out, flow="docx")
+        self.assertEqual([r["success"] for r in results], [False, False, True])
+        self.assertTrue(results[0]["error"])
+        self.assertTrue(os.path.isfile(results[2]["output"]))
+
+    def test_docx_output_name_collisions_get_suffixes(self):
+        """Mesmo stem, origens diferentes: nenhuma sobrescreve a outra."""
+        pdf = self._sample("a.pdf")
+        os.makedirs(os.path.join(self.src, "outra"))
+        other = os.path.join(self.src, "outra", "a.pdf")
+        shutil.copy(SAMPLE_PDF, other)
+        with patch.object(batch, "_run_one", side_effect=_run_inline):
+            results = batch.convert_batch([pdf, other], md_dir=self.out, flow="docx")
+        self.assertTrue(all(r["success"] for r in results), results)
+        self.assertEqual(results[0]["output"], os.path.join(self.out, "a.docx"))
+        self.assertEqual(results[1]["output"], os.path.join(self.out, "a-2.docx"))
+
+    def test_resume_log_is_per_flow(self):
+        pdf = self._sample("a.pdf")
+        with patch.object(batch, "_run_one",
+                          return_value={"success": True, "text": "# a"}):
+            batch.convert_batch([pdf], md_dir=self.out, resume=True)
+        with patch.object(batch, "_run_one", side_effect=_run_inline) as run:
+            first = batch.convert_batch([pdf], md_dir=self.out, resume=True, flow="docx")
+            second = batch.convert_batch([pdf], md_dir=self.out, resume=True, flow="docx")
+        # o md ja convertido nao conta para o docx...
+        self.assertFalse(first[0].get("skipped"))
+        self.assertTrue(first[0]["success"], first[0]["error"])
+        # ...mas o proprio docx, sim
+        self.assertTrue(second[0].get("skipped"))
+        run.assert_called_once()
+
+    def test_resume_record_without_flow_field_counts_as_md(self):
+        pdf = self._sample("a.pdf")
+        log = os.path.join(self.out, batch.RESUME_LOG_NAME)
+        with io.open(log, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"input": os.path.abspath(pdf),
+                                     "mtime": os.path.getmtime(pdf)}) + "\n")
+        with patch.object(batch, "_run_one") as run:
+            results = batch.convert_batch([pdf], md_dir=self.out, resume=True)
+        run.assert_not_called()
+        self.assertTrue(results[0].get("skipped"))
+
+    def test_pool_worker_converts_a_docx_flow_task(self):
+        import queue as queue_mod
+
+        from config_schema import load_config
+
+        pdf = self._sample("a.pdf")
+        target = os.path.join(self.out, "a.docx")
+        cfg = dict(load_config(), flow="docx", docx_target=target, ocr=True,
+                   formula_enrichment=False)
+        tasks, results = queue_mod.Queue(), queue_mod.Queue()
+        tasks.put((pdf, 1, self.out, cfg))
+        tasks.put(None)
+        # o converter Docling nao e exercitado aqui: o caminho layout nao usa
+        # modelo, so precisa que o pool monte o converter sem quebrar
+        # InputFormat mockado: test_parser.py troca docling por mocks em
+        # sys.modules, e na suite inteira o enum falso nao tem IMAGE
+        with patch("engines.parser.get_hardware_status",
+                   return_value={"cuda_available": False}), \
+                patch("docling.datamodel.base_models.InputFormat"), \
+                patch("docling.document_converter.DocumentConverter"):
+            batch._pool_worker(tasks, results, 0)
+        outcomes = []
+        while not results.empty():
+            event = results.get()
+            if event["type"] == "file_result":
+                outcomes.append(event["outcome"])
+        self.assertEqual(len(outcomes), 1)
+        self.assertTrue(outcomes[0]["success"], outcomes[0].get("error"))
+        self.assertTrue(os.path.isfile(target))
+
+
+class TestDocxCli(unittest.TestCase):
+    def setUp(self):
+        self.out = tempfile.mkdtemp(prefix="de_docxcli_")
+        self.src = tempfile.mkdtemp(prefix="de_docxclisrc_")
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.addCleanup(shutil.rmtree, self.src, True)
+
+    def test_cli_to_docx_flag_writes_docx(self):
+        pdf = os.path.join(self.src, "a.pdf")
+        shutil.copy(SAMPLE_PDF, pdf)
+        with patch.object(batch, "_run_one", side_effect=_run_inline):
+            code = batch.main([pdf, "--to", "docx", "--out", self.out,
+                               "--workers", "0", "--json"], stdout=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "a.docx")))
+
+    def test_cli_default_flow_is_md(self):
+        with patch.object(batch, "convert_batch", return_value=[]) as conv:
+            batch.main(["a.pdf", "--out", self.out, "--json"], stdout=io.StringIO())
+        self.assertEqual(conv.call_args.kwargs["flow"], "md")
