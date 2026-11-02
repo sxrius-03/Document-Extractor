@@ -8,14 +8,23 @@ Roteamento por arquivo:
 - PDF com qualquer pagina sem texto (escaneado ou hibrido) -> OCR, inteiro.
 """
 
+import gc
+import io
 import os
 
+import docx
 import pypdfium2 as pdfium
 
 from config_schema import detect_kind
 
 ROUTE_LAYOUT = "layout"
 ROUTE_OCR = "ocr"
+
+# ponytail: 144 px/pol = escala 2.0 do Docling sobre PDF de 72 pt; figura
+# pode sair grande ou pequena demais se o DPI real da fonte fugir disso.
+PX_PER_INCH = 144
+# ponytail: blocos fixos de 20 paginas como no parser.py; sem ajuste por memoria.
+MAX_PAGES_WHOLE = 20
 
 
 def _page_has_text(page):
@@ -57,3 +66,124 @@ def convert_layout(src, dest, emit):
     finally:
         converter.close()
     emit(type="log", level="info", message=f"Layout concluido: {os.path.basename(dest)}")
+
+
+def _append_table(word, item, emit):
+    grid = item.data.grid
+    if not grid:
+        # tabela sem grade (ex.: sem celulas estruturadas): texto vira paragrafos
+        for cell in item.data.table_cells:
+            if cell.text:
+                word.add_paragraph(cell.text)
+        return
+    table = word.add_table(rows=len(grid), cols=len(grid[0]))
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            table.cell(r, c).text = cell.text
+
+
+def _append_picture(word, item, doc, emit):
+    from docx.shared import Inches
+
+    image = item.get_image(doc)
+    if image is None:
+        emit(type="log", level="warn", message="Figura sem imagem, ignorada.")
+        return
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    buffer.seek(0)
+    section = word.sections[-1]
+    usable = section.page_width - section.left_margin - section.right_margin
+    natural = Inches(image.width / PX_PER_INCH)
+    word.add_paragraph().add_run().add_picture(buffer, width=min(usable, natural))
+
+
+def append_docling(word, doc, emit):
+    """Escreve um DoclingDocument em `word` (docx.Document) na ordem de leitura.
+
+    Titulos, listas, tabelas e figuras viram estilos/objetos Word de verdade;
+    o resto vira paragrafo. Quebra de pagina quando a pagina do item muda.
+    """
+    from docling_core.types.doc import (
+        ListItem, PictureItem, SectionHeaderItem, TableItem, TitleItem,
+    )
+
+    last_page = None
+    for item, _level in doc.iterate_items():
+        prov = getattr(item, "prov", None)
+        page = prov[0].page_no if prov else None
+        if page is not None:
+            if last_page is not None and page != last_page:
+                word.add_page_break()
+            last_page = page
+
+        if isinstance(item, TitleItem):
+            word.add_paragraph(item.text, style="Title")
+        elif isinstance(item, SectionHeaderItem):
+            level = item.level
+            if not isinstance(level, int) or level < 1:
+                emit(type="log", level="warn",
+                     message=f"Nivel de titulo desconhecido, usando 2: {item.text[:60]}")
+                level = 2
+            word.add_heading(item.text, min(level, 9))
+        elif isinstance(item, ListItem):
+            word.add_paragraph(item.text, style="List Number" if item.enumerated else "List Bullet")
+        elif isinstance(item, TableItem):
+            _append_table(word, item, emit)
+        elif isinstance(item, PictureItem):
+            _append_picture(word, item, doc, emit)
+        elif getattr(item, "text", ""):
+            word.add_paragraph(item.text)
+
+
+def _page_count(path):
+    pdf = pdfium.PdfDocument(path)
+    try:
+        return len(pdf)
+    finally:
+        pdf.close()
+
+
+def convert_with_docling(src, cfg, emit, converter=None):
+    """OCR/layout Docling de PDF ou imagem -> docx.Document. Levanta em falha.
+
+    PDF com mais de 20 paginas e convertido em blocos (page_range) e cada bloco
+    e escrito antes do proximo, com gc entre eles (mesmo motivo do parser:
+    std::bad_alloc em documento grande).
+    """
+    from docling.datamodel.base_models import InputFormat
+    from docling.document_converter import (
+        DocumentConverter, ImageFormatOption, PdfFormatOption,
+    )
+
+    from config_schema import detect_kind
+    from engines.parser import (
+        build_pipeline_options, get_hardware_status, silence_third_party_noise,
+    )
+
+    cuda = get_hardware_status(use_cache=True)["cuda_available"]
+    device = "cuda" if cuda and cfg.get("device", "auto") != "cpu" else "cpu"
+    opts = build_pipeline_options(dict(cfg, ocr=True), device)
+    if converter is None:
+        converter = DocumentConverter(format_options={
+            InputFormat.PDF: PdfFormatOption(pipeline_options=opts),
+            InputFormat.IMAGE: ImageFormatOption(pipeline_options=opts),
+        })
+    silence_third_party_noise()
+
+    total = _page_count(src) if detect_kind(src) == "pdf" else 1
+    if total > MAX_PAGES_WHOLE:
+        chunk = int(getattr(opts, "_extra_chunk_size", MAX_PAGES_WHOLE))
+        blocks = [(s, min(s + chunk - 1, total)) for s in range(1, total + 1, chunk)]
+    else:
+        blocks = [(1, total)]
+
+    word = docx.Document()
+    for start, end in blocks:
+        kwargs = {} if len(blocks) == 1 else {"page_range": (start, end)}
+        result = converter.convert(src, **kwargs)
+        append_docling(word, result.document, emit)
+        emit(type="progress", current=end, total=total)
+        del result
+        gc.collect()
+    return word

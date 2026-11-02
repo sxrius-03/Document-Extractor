@@ -4,6 +4,7 @@ Fixture: o PDF digital de exemplo em tests/. Os PDFs so-imagem e hibrido sao
 montados aqui, numa pasta temporaria, a partir da primeira pagina do exemplo.
 """
 
+import io
 import os
 import re
 import shutil
@@ -108,6 +109,78 @@ class TestConvertLayout(unittest.TestCase):
 
         self.assertEqual(os.listdir(self.dir), ["out.docx"])
         self.assertTrue(any(e.get("type") == "log" for e in events))
+
+
+class TestAppendDocling(unittest.TestCase):
+    def setUp(self):
+        from docling_core.types.doc import DoclingDocument
+
+        self.doc = DoclingDocument(name="teste")
+        self.events = []
+
+    def _emit(self, **event):
+        self.events.append(event)
+
+    def _append(self):
+        from engines.to_docx import append_docling
+
+        word = docx.Document()
+        append_docling(word, self.doc, self._emit)
+        return word
+
+    def test_append_docling_heading_levels(self):
+        from docling_core.types.doc import DocItemLabel
+
+        self.doc.add_heading("Unit 3", level=1)
+        self.doc.add_heading("Grammar", level=2)
+        self.doc.add_text(label=DocItemLabel.TEXT, text="Corpo do texto")
+        word = self._append()
+
+        styles = [p.style.name for p in word.paragraphs]
+        texts = [p.text for p in word.paragraphs]
+        self.assertEqual(styles, ["Heading 1", "Heading 2", "Normal"])
+        self.assertEqual(texts, ["Unit 3", "Grammar", "Corpo do texto"])
+
+    def test_append_docling_lists_and_table(self):
+        from docling_core.types.doc import TableCell, TableData
+
+        bullets = self.doc.add_list_group()
+        self.doc.add_list_item("marcador um", parent=bullets)
+        self.doc.add_list_item("marcador dois", parent=bullets)
+        numbered = self.doc.add_list_group()
+        self.doc.add_list_item("primeiro", enumerated=True, parent=numbered)
+        cells = [
+            TableCell(text=f"c{r}{c}", start_row_offset_idx=r, end_row_offset_idx=r + 1,
+                      start_col_offset_idx=c, end_col_offset_idx=c + 1)
+            for r in range(2) for c in range(2)
+        ]
+        self.doc.add_table(data=TableData(num_rows=2, num_cols=2, table_cells=cells))
+        word = self._append()
+
+        styles = [p.style.name for p in word.paragraphs]
+        self.assertEqual(styles, ["List Bullet", "List Bullet", "List Number"])
+        self.assertEqual(len(word.tables), 1)
+        self.assertEqual(word.tables[0].cell(1, 1).text, "c11")
+
+    def test_append_docling_unknown_level_warns(self):
+        heading = self.doc.add_heading("Sem nivel", level=2)
+        heading.level = None
+        word = self._append()
+
+        self.assertEqual(word.paragraphs[0].style.name, "Heading 2")
+        self.assertTrue(any(e.get("type") == "log" and e.get("level") == "warn"
+                            for e in self.events))
+
+    def test_append_docling_empty_table_falls_back_to_paragraphs(self):
+        from docling_core.types.doc import TableCell, TableData
+
+        cell = TableCell(text="linha solta", start_row_offset_idx=0, end_row_offset_idx=1,
+                         start_col_offset_idx=0, end_col_offset_idx=1)
+        self.doc.add_table(data=TableData(num_rows=0, num_cols=0, table_cells=[cell]))
+        word = self._append()
+
+        self.assertEqual(len(word.tables), 0)
+        self.assertIn("linha solta", [p.text for p in word.paragraphs])
 
 
 if __name__ == "__main__":

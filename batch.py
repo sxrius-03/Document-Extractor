@@ -313,7 +313,9 @@ def _pool_worker(task_queue, result_queue, worker_id):
     import queue as _queue_mod
 
     from docling.datamodel.base_models import InputFormat
-    from docling.document_converter import DocumentConverter, PdfFormatOption
+    from docling.document_converter import (
+        DocumentConverter, ImageFormatOption, PdfFormatOption,
+    )
 
     from engines.parser import build_pipeline_options, get_hardware_status, parse_document
 
@@ -328,7 +330,9 @@ def _pool_worker(task_queue, result_queue, worker_id):
             opts = build_pipeline_options(
                 dict(formula_enrichment=key[0], ocr=key[1]), resolved_device)
             converters[key] = DocumentConverter(
-                format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=opts),
+                    InputFormat.IMAGE: ImageFormatOption(pipeline_options=opts)})
             # de novo depois da construcao: e so agora que transformers/torch
             # terminam de importar de verdade, e o import completo costuma
             # resetar o proprio nivel de log da lib
