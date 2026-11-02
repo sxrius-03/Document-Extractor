@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 )
 
 from batch import expand_inputs
-from config_schema import FLOW_MD, flow_accepts
+from config_schema import FLOW_DOCX, FLOW_MD, flow_accepts
 from theme import TOKENS
 
 # Estado antes de estetica: a cor responde "o que terminou e o que quebrou"
@@ -26,7 +26,7 @@ STATUS_COLORS = {
 }
 
 
-def supported_paths(urls):
+def supported_paths(urls, flow=FLOW_MD):
     """Filtra QUrls e devolve pares `(caminho, raiz)` de formato suportado.
 
     Pasta solta na fila entra inteira, subpastas incluidas, e a raiz viaja
@@ -43,8 +43,8 @@ def supported_paths(urls):
             continue
         path = url.toLocalFile()
         if os.path.isdir(path):
-            pairs.extend(expand_inputs([path]))
-        elif flow_accepts(FLOW_MD, path):
+            pairs.extend(expand_inputs([path], flow))
+        elif flow_accepts(flow, path):
             pairs.append((path, None))
     return pairs
 
@@ -56,11 +56,12 @@ class QueueTable(QTableWidget):
 
     # o vazio ensina a interface: diz a acao e os formatos aceitos
     EMPTY_MESSAGE = "Arraste PDF, DOCX, PPTX — ou uma pasta inteira — aqui"
+    EMPTY_MESSAGE_DOCX = "Arraste PDF ou imagens — ou uma pasta inteira — aqui"
 
     def __init__(self, parent=None):
-        super().__init__(0, 2, parent)
-        self.setHorizontalHeaderLabels(["Arquivo", "Status"])
-        for col in (0, 1):
+        super().__init__(0, 3, parent)
+        self.setHorizontalHeaderLabels(["Arquivo", "Status", "Motor"])
+        for col in (0, 1, 2):
             self.horizontalHeaderItem(col).setTextAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header = self.horizontalHeader()
@@ -72,10 +73,27 @@ class QueueTable(QTableWidget):
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
+        # ponytail: coluna Motor nasce oculta e so aparece no fluxo docx
+        self.setColumnHidden(2, True)
         self._paths = []
         self._roots = {}
 
     # ------------------------------------------------------------ empty state
+
+    def set_flow(self, flow):
+        """Troca a mensagem do vazio e mostra a coluna Motor so no fluxo docx.
+
+        Os itens da fila ficam: trocar de fluxo nao apaga o que ja foi
+        enfileirado.
+        """
+        is_docx = flow == FLOW_DOCX
+        self.EMPTY_MESSAGE = self.EMPTY_MESSAGE_DOCX if is_docx else type(self).EMPTY_MESSAGE
+        self.setColumnHidden(2, not is_docx)
+        self.viewport().update()
+
+    def set_engine(self, row, engine):
+        """Grava o motor usado na linha ("Layout" ou "OCR")."""
+        self.item(row, 2).setText(engine)
 
     def shows_empty_state(self):
         return self.rowCount() == 0
@@ -135,6 +153,7 @@ class QueueTable(QTableWidget):
             self.insertRow(row)
             self.setItem(row, 0, QTableWidgetItem(self._label(path, root)))
             self.setItem(row, 1, QTableWidgetItem("Queued"))
+            self.setItem(row, 2, QTableWidgetItem(""))
             self._paths.append(path)
             self._roots[path] = root
             added.append(path)

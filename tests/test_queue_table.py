@@ -7,6 +7,7 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtWidgets import QApplication
 
 from queue_table import QueueTable, supported_paths
+from config_schema import FLOW_DOCX, FLOW_MD
 from theme import TOKENS
 
 _app = QApplication.instance() or QApplication([])
@@ -131,6 +132,42 @@ class TestStatusColors(unittest.TestCase):
     def test_unknown_status_does_not_crash(self):
         self.table.set_status(0, "Bizarro")
         self.assertEqual(self.table.item(0, 1).text(), "Bizarro")
+
+
+class TestFlowFiltering(unittest.TestCase):
+    def test_supported_paths_respects_flow(self):
+        png = [QUrl.fromLocalFile("C:/docs/scan.png")]
+        self.assertEqual(supported_paths(png, flow=FLOW_MD), [])
+        self.assertEqual(len(supported_paths(png, flow=FLOW_DOCX)), 1)
+        pptx = [QUrl.fromLocalFile("C:/docs/slides.pptx")]
+        self.assertEqual(supported_paths(pptx, flow=FLOW_DOCX), [])
+
+
+class TestFlowSwitch(unittest.TestCase):
+    def setUp(self):
+        self.table = QueueTable()
+
+    def test_motor_column_exists_and_starts_hidden(self):
+        self.assertEqual(self.table.columnCount(), 3)
+        self.assertEqual(self.table.horizontalHeaderItem(2).text(), "Motor")
+        self.assertTrue(self.table.isColumnHidden(2))
+
+    def test_queue_flow_switch_keeps_rows_and_swaps_empty_message(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.table.set_flow(FLOW_DOCX)
+        self.assertEqual(self.table.rowCount(), 1)
+        self.assertFalse(self.table.isColumnHidden(2))
+        empty = QueueTable()
+        empty.set_flow(FLOW_DOCX)
+        self.assertEqual(empty.EMPTY_MESSAGE,
+                         "Arraste PDF ou imagens — ou uma pasta inteira — aqui")
+        self.table.set_flow(FLOW_MD)
+        self.assertTrue(self.table.isColumnHidden(2))
+
+    def test_set_engine_writes_cell(self):
+        self.table.add_files(["C:/docs/a.pdf"])
+        self.table.set_engine(0, "OCR")
+        self.assertEqual(self.table.item(0, 2).text(), "OCR")
 
 
 if __name__ == "__main__":

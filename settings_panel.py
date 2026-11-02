@@ -62,13 +62,19 @@ class SettingsPanel(QWidget):
         super().__init__(parent)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(self._build_paths_group())
+        self.group_paths_md = self._build_paths_group()
+        self.group_paths_docx = self._build_paths_docx_group()
+        self.group_motor = self._build_motor_group()
+        layout.addWidget(self.group_paths_md)
+        layout.addWidget(self.group_paths_docx)
+        layout.addWidget(self.group_motor)
         layout.addWidget(self._build_processing_group())
         layout.addStretch(1)
 
         self._config = load_merged_config()
         self._apply_config(self._config)
         self._connect_signals()
+        self.set_flow(_schema.FLOW_MD)
 
     # ------------------------------------------------------------------ UI
 
@@ -89,6 +95,32 @@ class SettingsPanel(QWidget):
         grid.addWidget(self.lbl_img_hint, 1, 1, 1, 2)
 
         grid.setColumnStretch(1, 1)
+        return box
+
+    def _build_paths_docx_group(self):
+        box = QGroupBox("📁 Paths (DOCX)")
+        grid = QGridLayout(box)
+
+        self.docx_path_display = QLineEdit()
+        self.docx_path_display.setReadOnly(True)
+        self.btn_docx_path = QPushButton("Browse")
+        grid.addWidget(QLabel("DOCX:"), 0, 0)
+        grid.addWidget(self.docx_path_display, 0, 1)
+        grid.addWidget(self.btn_docx_path, 0, 2)
+
+        # sem pasta de figuras: elas vao embutidas no proprio .docx
+        grid.addWidget(QLabel("Figuras: ficam dentro do .docx, sem pasta separada"),
+                       1, 0, 1, 3)
+
+        grid.setColumnStretch(1, 1)
+        return box
+
+    def _build_motor_group(self):
+        """Informativo: o motor sai do arquivo, o usuario nao escolhe."""
+        box = QGroupBox("Motor")
+        layout = QVBoxLayout(box)
+        layout.addWidget(QLabel("Layout: PDF com texto selecionavel. Rapido e fiel ao layout."))
+        layout.addWidget(QLabel("OCR: PDF escaneado ou imagem. Reconhece o texto das paginas."))
         return box
 
     def _build_processing_group(self):
@@ -125,6 +157,9 @@ class SettingsPanel(QWidget):
             "deixa a conversao mais lenta.")
         layout.addWidget(self.chk_formula, 2, 0, 1, 2)
 
+        self.lbl_ocr_hint = QLabel("Device e Threads valem so para o motor OCR.")
+        layout.addWidget(self.lbl_ocr_hint, 3, 0, 1, 2)
+
         layout.setColumnStretch(1, 1)
         return box
 
@@ -135,6 +170,7 @@ class SettingsPanel(QWidget):
             button.setChecked(True)
 
         self.md_path_display.setText(cfg["md_path"])
+        self.docx_path_display.setText(cfg["docx_path"])
         self.spin_threads.setValue(
             max(self.spin_threads.minimum(),
                 min(int(cfg["num_threads"]), self.spin_threads.maximum()))
@@ -145,6 +181,8 @@ class SettingsPanel(QWidget):
         """Liga tudo ao unico slot de auto-save. Chamado apos _apply_config."""
         self.btn_md_path.clicked.connect(
             lambda: self._pick_directory(self.md_path_display))
+        self.btn_docx_path.clicked.connect(
+            lambda: self._pick_directory(self.docx_path_display))
 
         self.device_group.buttonClicked.connect(self._save_config)
         self.spin_threads.valueChanged.connect(self._save_config)
@@ -157,11 +195,20 @@ class SettingsPanel(QWidget):
         return {
             "device": DEVICE_BY_ID.get(self.device_group.checkedId(), "auto"),
             "md_path": self.md_path_display.text(),
-            # ponytail: sem widget ainda (chega na Task 6); so repassa o valor gravado
-            "docx_path": self._config.get("docx_path", ""),
+            "docx_path": self.docx_path_display.text(),
             "num_threads": self.spin_threads.value(),
             "formula_enrichment": self.chk_formula.isChecked(),
         }
+
+    def set_flow(self, flow):
+        """Mostra os grupos do fluxo escolhido. Oculta por visibilidade: os
+        widgets sao os mesmos, so muda o que aparece."""
+        is_docx = flow == _schema.FLOW_DOCX
+        self.group_paths_md.setVisible(not is_docx)
+        self.chk_formula.setVisible(not is_docx)
+        self.group_paths_docx.setVisible(is_docx)
+        self.group_motor.setVisible(is_docx)
+        self.lbl_ocr_hint.setVisible(is_docx)
 
     def _save_config(self, *_args):
         cfg = self._collect_config()

@@ -132,5 +132,55 @@ class TestSettingsPanelConfig(unittest.TestCase):
         self.assertEqual(set(cfg), set(DEFAULT_CONFIG))
 
 
+class TestFlowAwarePanel(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_flow_")
+        self.cfg = os.path.join(self.dir, "config.json")
+        self.patcher = patch.object(parser, "CONFIG_PATH", self.cfg)
+        self.patcher.start()
+
+    def tearDown(self):
+        self.patcher.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_set_flow_toggles_groups(self):
+        panel = SettingsPanel()
+        panel.set_flow("docx")
+        self.assertTrue(panel.chk_formula.isHidden())
+        self.assertFalse(panel.group_motor.isHidden())
+        self.assertFalse(panel.group_paths_docx.isHidden())
+        self.assertTrue(panel.group_paths_md.isHidden())
+        panel.set_flow("md")
+        self.assertFalse(panel.chk_formula.isHidden())
+        self.assertTrue(panel.group_motor.isHidden())
+        self.assertTrue(panel.group_paths_docx.isHidden())
+        self.assertFalse(panel.group_paths_md.isHidden())
+
+    def test_device_and_threads_stay_visible_in_both_flows(self):
+        panel = SettingsPanel()
+        for flow in ("md", "docx"):
+            panel.set_flow(flow)
+            self.assertFalse(panel.rb_auto.isHidden())
+            self.assertFalse(panel.spin_threads.isHidden())
+
+    def test_ocr_hint_only_in_docx(self):
+        panel = SettingsPanel()
+        panel.set_flow("docx")
+        self.assertFalse(panel.lbl_ocr_hint.isHidden())
+        panel.set_flow("md")
+        self.assertTrue(panel.lbl_ocr_hint.isHidden())
+
+    def test_docx_path_persists_and_hydrates(self):
+        target = tempfile.mkdtemp(prefix="de_out_")
+        self.addCleanup(shutil.rmtree, target, True)
+        panel = SettingsPanel()
+        with patch("settings_panel.QFileDialog.getExistingDirectory",
+                   return_value=target):
+            panel.btn_docx_path.click()
+        self.assertEqual(load_merged_config()["docx_path"], target)
+        restored = SettingsPanel()
+        self.assertEqual(restored.docx_path_display.text(), target)
+
+
 if __name__ == "__main__":
     unittest.main()
