@@ -20,7 +20,7 @@ from theme import build_stylesheet
 
 # Filtro do diálogo de arquivos por fluxo; "Todos" fica de fora do dict porque
 # vale para qualquer fluxo. flow_accepts continua decidindo o que entra.
-FLOW_FILTERS = {FLOW_MD: "Documentos (*.pdf *.docx *.pptx)"}
+FLOW_FILTERS = {FLOW_MD: "Documentos (*.pdf *.docx *.pptx *.sdocx *.spd)"}
 ALL_FILTER = "Todos (*.*)"
 
 class MainWindow(QMainWindow):

@@ -227,6 +227,14 @@ class TestAddButton(unittest.TestCase):
         self.assertEqual(self.window.queue_table.file_paths(), pdfs)
         self.assertIsNone(self.window.queue_table.root_for(pdfs[0]))
 
+    def test_add_files_filter_lists_samsung_notes(self):
+        with patch("main.QFileDialog.getOpenFileNames",
+                   return_value=([], "")) as dialog:
+            self.window.add_files()
+        filter_text = dialog.call_args.args[3]
+        self.assertIn("*.sdocx", filter_text)
+        self.assertIn("*.spd", filter_text)
+
     def test_add_files_skips_unsupported_with_warning(self):
         pdf = self._file("a.pdf")
         txt = self._file("notas.txt", b"texto puro")
