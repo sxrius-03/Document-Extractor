@@ -10,6 +10,25 @@ from unittest.mock import patch
 import batch
 
 
+class TestExpandInputsByFlow(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_expand_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        with io.open(os.path.join(self.dir, "a.pdf"), "wb") as handle:
+            handle.write(b"%PDF-1.7\n")
+        with io.open(os.path.join(self.dir, "b.png"), "wb") as handle:
+            handle.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 4)
+
+    def test_md_flow_ignores_images_in_folders(self):
+        found = [os.path.basename(p) for p, _root in batch.expand_inputs([self.dir])]
+        self.assertEqual(found, ["a.pdf"])
+
+    def test_docx_flow_takes_pdfs_and_images(self):
+        found = [os.path.basename(p)
+                 for p, _root in batch.expand_inputs([self.dir], flow="docx")]
+        self.assertEqual(found, ["a.pdf", "b.png"])
+
+
 class TestConvertBatch(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="de_batch_")

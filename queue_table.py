@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 )
 
 from batch import expand_inputs
-from config_schema import detect_kind
+from config_schema import FLOW_MD, flow_accepts
 from theme import TOKENS
 
 # Estado antes de estetica: a cor responde "o que terminou e o que quebrou"
@@ -44,7 +44,7 @@ def supported_paths(urls):
         path = url.toLocalFile()
         if os.path.isdir(path):
             pairs.extend(expand_inputs([path]))
-        elif detect_kind(path):
+        elif flow_accepts(FLOW_MD, path):
             pairs.append((path, None))
     return pairs
 

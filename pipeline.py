@@ -7,7 +7,7 @@ from multiprocessing import Process, Queue
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from batch import _pool_worker, _resolve_formula_flag, _resolve_ocr_flag
-from config_schema import detect_kind
+from config_schema import FLOW_MD, flow_accepts
 
 POLL_INTERVAL_MS = 100
 
@@ -70,7 +70,7 @@ class ExtractionRunner(QObject):
             self.finished.emit({"success": False,
                                 "error": f"Arquivo nao encontrado: {file_path}"})
             return
-        if detect_kind(file_path) is None:
+        if not flow_accepts(FLOW_MD, file_path):
             extension = os.path.splitext(file_path)[1].lower()
             self._busy = False
             self.finished.emit({"success": False,

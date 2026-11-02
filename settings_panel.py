@@ -157,6 +157,8 @@ class SettingsPanel(QWidget):
         return {
             "device": DEVICE_BY_ID.get(self.device_group.checkedId(), "auto"),
             "md_path": self.md_path_display.text(),
+            # ponytail: sem widget ainda (chega na Task 6); so repassa o valor gravado
+            "docx_path": self._config.get("docx_path", ""),
             "num_threads": self.spin_threads.value(),
             "formula_enrichment": self.chk_formula.isChecked(),
         }

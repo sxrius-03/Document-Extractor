@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -26,6 +27,19 @@ class TestSchema(unittest.TestCase):
         decorativa, que este projeto ja pagou para descobrir."""
         for key in ("ocr_enabled", "ocr_language", "tesseract_path"):
             self.assertNotIn(key, DEFAULT_CONFIG)
+
+
+class TestDocxPathConfig(unittest.TestCase):
+    def test_default_config_has_docx_path(self):
+        self.assertEqual(DEFAULT_CONFIG["docx_path"], "")
+
+    def test_load_config_keeps_stored_docx_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stored = os.path.join(tmp, "config.json")
+            with open(stored, "w", encoding="utf-8") as handle:
+                json.dump({"docx_path": "C:/saida"}, handle)
+            with patch.object(config_schema, "CONFIG_PATH", stored):
+                self.assertEqual(config_schema.load_config()["docx_path"], "C:/saida")
 
 
 class TestImageDir(unittest.TestCase):

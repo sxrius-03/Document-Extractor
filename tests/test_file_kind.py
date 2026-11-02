@@ -15,7 +15,7 @@ import zipfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from config_schema import detect_kind
+from config_schema import FLOW_DOCX, FLOW_MD, detect_kind, flow_accepts
 
 
 class TestDetectKind(unittest.TestCase):
@@ -82,6 +82,58 @@ class TestDetectKind(unittest.TestCase):
     def test_extension_lies_but_content_decides(self):
         """".pdf" num arquivo que nao e PDF nao vira conversao condenada."""
         self.assertIsNone(detect_kind(self._write("mentira.pdf", b"isto nao e pdf")))
+
+
+class TestImageKindAndFlows(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_flow_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def _write(self, name, data):
+        path = os.path.join(self.dir, name)
+        with io.open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def _zip(self, name, entry):
+        path = os.path.join(self.dir, name)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(entry, "x")
+        return path
+
+    def test_detect_kind_image_by_signature(self):
+        signatures = {
+            "png": b"\x89PNG\r\n\x1a\n" + b"\x00" * 4,
+            "jpeg": b"\xff\xd8\xff\xe0" + b"\x00" * 8,
+            "tiff_le": b"II*\x00" + b"\x00" * 8,
+            "tiff_be": b"MM\x00*" + b"\x00" * 8,
+            "bmp": b"BM" + b"\x00" * 10,
+            "webp": b"RIFF\x00\x00\x00\x00WEBP",
+        }
+        for name, data in signatures.items():
+            with self.subTest(name=name):
+                self.assertEqual(detect_kind(self._write("img_" + name, data)), "image")
+
+    def test_garbage_named_png_is_none(self):
+        """Nome .png nao basta: sem assinatura, recusa."""
+        garbage = self._write("x.png", bytes(range(1, 65)))
+        empty = self._write("y.jpg", b"")
+        self.assertIsNone(detect_kind(garbage))
+        self.assertIsNone(detect_kind(empty))
+
+    def test_flow_accepts_matrix(self):
+        pdf = self._write("a.pdf", b"%PDF-1.7\n")
+        png = self._write("b.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 4)
+        docx = self._zip("c.docx", "word/document.xml")
+        pptx = self._zip("d.pptx", "ppt/presentation.xml")
+        self.assertTrue(flow_accepts(FLOW_DOCX, pdf))
+        self.assertTrue(flow_accepts(FLOW_DOCX, png))
+        self.assertFalse(flow_accepts(FLOW_DOCX, docx))
+        self.assertFalse(flow_accepts(FLOW_DOCX, pptx))
+        self.assertFalse(flow_accepts(FLOW_MD, png))
+        self.assertTrue(flow_accepts(FLOW_MD, pdf))
+        self.assertTrue(flow_accepts(FLOW_MD, docx))
+        self.assertFalse(flow_accepts(FLOW_MD, self._write("e.txt", b"texto")))
 
 
 class TestBatchPicksUpExtensionlessFiles(unittest.TestCase):

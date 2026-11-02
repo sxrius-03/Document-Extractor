@@ -22,7 +22,7 @@ import sys
 from multiprocessing import Process, Queue
 
 import config_schema
-from config_schema import detect_kind
+from config_schema import FLOW_MD, flow_accepts
 
 # Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
 DEFAULT_TIMEOUT_S = 1800
@@ -252,7 +252,7 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
                 "error": f"Arquivo nao encontrado: {path}"})
             continue
 
-        if detect_kind(path) is None:
+        if not flow_accepts(FLOW_MD, path):
             extension = os.path.splitext(path)[1].lower()
             finish(path, index, {
                 "input": path, "success": False, "output": None,
@@ -449,7 +449,7 @@ def _convert_pooled(runnable, workers, timeout, emit, total):
     return [done[index] for index in sorted(done)]
 
 
-def expand_inputs(patterns):
+def expand_inputs(patterns, flow=FLOW_MD):
     """Expande globs e pastas. Devolve pares `(caminho, raiz)`.
 
     A raiz e a pasta que o usuario mandou converter, e so existe quando a
@@ -472,7 +472,7 @@ def expand_inputs(patterns):
                 for name in sorted(files):
                     # o tipo vem do conteudo: PDF com o nome cortado (sem
                     # ".pdf") era ignorado em silencio na varredura
-                    if detect_kind(os.path.join(folder, name)):
+                    if flow_accepts(flow, os.path.join(folder, name)):
                         pairs.append((os.path.join(folder, name), root))
         elif any(ch in pattern for ch in "*?["):
             pairs.extend((path, None) for path in sorted(glob.glob(pattern)))
