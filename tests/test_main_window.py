@@ -1,4 +1,6 @@
 import os
+import shutil
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -189,15 +191,54 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestAddFolderButton(unittest.TestCase):
+class TestAddButton(unittest.TestCase):
     """Arrastar pasta ja funciona, mas nem todo mundo arrasta: o botao e o
     caminho descoberto por quem abre a janela sem saber que pode."""
 
     def setUp(self):
         self.window = MainWindow()
+        self.tmp = tempfile.mkdtemp(prefix="de_add_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def test_window_has_an_add_folder_button(self):
-        self.assertTrue(self.window.btn_add_folder.isEnabled())
+    def _file(self, name, content=b"%PDF-1.7\n"):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as handle:
+            handle.write(content)
+        return path
+
+    def _menu_actions(self):
+        return {action.text(): action
+                for action in self.window.btn_add.menu().actions()}
+
+    def test_add_menu_has_two_actions(self):
+        self.assertEqual(set(self._menu_actions()), {"Arquivos…", "Pasta…"})
+        self.assertFalse(hasattr(self.window, "btn_add_folder"))
+
+    def test_add_menu_folder_action_calls_add_folder(self):
+        with patch.object(self.window, "add_folder") as add_folder:
+            self._menu_actions()["Pasta…"].trigger()
+        add_folder.assert_called_once_with()
+
+    def test_add_files_enqueues_chosen_files(self):
+        pdfs = [self._file("a.pdf"), self._file("b.pdf")]
+        with patch("main.QFileDialog.getOpenFileNames",
+                   return_value=(pdfs, "")):
+            self.window.add_files()
+        self.assertEqual(self.window.queue_table.file_paths(), pdfs)
+        self.assertIsNone(self.window.queue_table.root_for(pdfs[0]))
+
+    def test_add_files_skips_unsupported_with_warning(self):
+        pdf = self._file("a.pdf")
+        txt = self._file("notas.txt", b"texto puro")
+        with patch("main.QFileDialog.getOpenFileNames",
+                   return_value=([pdf, txt], "")), \
+             patch.object(self.window.log_console, "append_event") as log:
+            self.window.add_files()
+        self.assertEqual(self.window.queue_table.file_paths(), [pdf])
+        warnings = [call.args[0] for call in log.call_args_list
+                    if call.args[0]["level"] == "warn"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("1 arquivo(s) ignorado", warnings[0]["message"])
 
     def test_choosing_a_folder_queues_its_files_with_the_root(self):
         import shutil, tempfile

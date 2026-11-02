@@ -3,7 +3,7 @@ import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
-    QScrollArea, QProgressBar, QPushButton, QFileDialog, QCheckBox,
+    QScrollArea, QProgressBar, QPushButton, QFileDialog, QCheckBox, QMenu,
 )
 from PyQt6.QtGui import QIcon
 
@@ -11,15 +11,22 @@ from batch import (
     _already_converted, _destination, _load_resume_log, _record_conversion,
     _resume_log_path, expand_inputs,
 )
+from config_schema import FLOW_MD, flow_accepts
 from settings_panel import SettingsPanel, load_merged_config
 from queue_table import QueueTable
 from log_console import LogConsole
 from pipeline import ExtractionRunner
 from theme import build_stylesheet
 
+# Filtro do diálogo de arquivos por fluxo; "Todos" fica de fora do dict porque
+# vale para qualquer fluxo. flow_accepts continua decidindo o que entra.
+FLOW_FILTERS = {FLOW_MD: "Documentos (*.pdf *.docx *.pptx)"}
+ALL_FILTER = "Todos (*.*)"
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.flow = FLOW_MD
         self.setWindowTitle("Document Extractor")
         self.resize(1024, 768)
 
@@ -69,8 +76,12 @@ class MainWindow(QMainWindow):
         self.btn_process.setObjectName("btn_process")
         self.btn_process.clicked.connect(self.process_queue)
 
-        self.btn_add_folder = QPushButton("Adicionar pasta")
-        self.btn_add_folder.clicked.connect(self.add_folder)
+        # o menu chama por lambda para o clique resolver self.add_* na hora
+        self.btn_add = QPushButton("Adicionar na Fila")
+        add_menu = QMenu(self.btn_add)
+        add_menu.addAction("Arquivos…", lambda: self.add_files())
+        add_menu.addAction("Pasta…", lambda: self.add_folder())
+        self.btn_add.setMenu(add_menu)
 
         self.btn_cancel = QPushButton("Cancelar")
         self.btn_cancel.setEnabled(False)
@@ -82,7 +93,7 @@ class MainWindow(QMainWindow):
         # os botoes ficam na largura natural, alinhados a direita: em largura
         # total o ambar dominaria a tela em vez de marcar uma acao
         actions = QHBoxLayout()
-        actions.addWidget(self.btn_add_folder)
+        actions.addWidget(self.btn_add)
         actions.addWidget(self.chk_resume)
         actions.addStretch(1)
         actions.addWidget(self.btn_cancel)
@@ -108,6 +119,23 @@ class MainWindow(QMainWindow):
         orfao quando a janela fecha, travando VRAM."""
         self.runner.shutdown()
         super().closeEvent(event)
+
+    def add_files(self):
+        """Enfileira arquivos escolhidos, so os que o fluxo ativo aceita.
+
+        Recusado nao vira linha Failed: nunca entrou na fila, so vira aviso.
+        """
+        filters = f"{FLOW_FILTERS[self.flow]};;{ALL_FILTER}"
+        paths, _ = QFileDialog.getOpenFileNames(self, "Escolher arquivos", "", filters)
+        if not paths:
+            return
+        accepted = [path for path in paths if flow_accepts(self.flow, path)]
+        skipped = len(paths) - len(accepted)
+        self.queue_table.add_files(accepted)
+        if skipped:
+            self.log_console.append_event({
+                "type": "log", "level": "warn",
+                "message": f"{skipped} arquivo(s) ignorado(s) neste fluxo"})
 
     def add_folder(self):
         """Enfileira uma pasta inteira, subpastas incluidas.
