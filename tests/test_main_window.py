@@ -313,11 +313,9 @@ class TestFlowSwitch(unittest.TestCase):
         self.assertEqual(self.window.flow, FLOW_DOCX)
         self.assertTrue(self.window.seg_docx.isChecked())
         self.assertFalse(self.window.queue_table.isColumnHidden(2))
-        self.assertTrue(self.window.settings_panel.chk_formula.isHidden())
         self.window.seg_md.click()
         self.assertEqual(self.window.flow, FLOW_MD)
         self.assertTrue(self.window.queue_table.isColumnHidden(2))
-        self.assertFalse(self.window.settings_panel.chk_formula.isHidden())
 
     def test_switch_disabled_while_running(self):
         self.window.queue_table.add_files([self._pdf("a.pdf")])

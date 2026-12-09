@@ -163,6 +163,7 @@ class SettingsPanel(QWidget):
 
     def _apply_config(self, cfg):
         """Hidrata os widgets. Chamado antes de qualquer conexao de sinal."""
+        self._vlm_model = cfg.get("vlm_model", "")
         button = self.device_group.button(ID_BY_DEVICE.get(cfg["device"], 0))
         if button is not None:
             button.setChecked(True)
@@ -193,6 +194,7 @@ class SettingsPanel(QWidget):
             "md_path": self.md_path_display.text(),
             "docx_path": self.docx_path_display.text(),
             "num_threads": self.spin_threads.value(),
+            "vlm_model": getattr(self, "_vlm_model", ""),
         }
 
     def set_flow(self, flow):

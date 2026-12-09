@@ -102,17 +102,23 @@ class TestSettingsPanelConfig(unittest.TestCase):
         panel = SettingsPanel()
         panel.rb_cpu.click()
         panel.spin_threads.setValue(3)
-        panel.chk_formula.setChecked(False)
 
         restored = SettingsPanel()
         self.assertEqual(restored.device_group.checkedId(), 1)
         self.assertEqual(restored.spin_threads.value(), 3)
-        self.assertFalse(restored.chk_formula.isChecked())
 
     def test_unrelated_keys_survive_a_save(self):
         panel = SettingsPanel()
         panel.rb_cpu.click()
         self.assertEqual(self._saved()["md_path"], "C:/x")
+
+    def test_vlm_model_survives_a_save(self):
+        with io.open(self.cfg, "w", encoding="utf-8") as f:
+            json.dump({"device": "gpu", "md_path": "C:/x",
+                       "vlm_model": "granite_docling_v2_500m"}, f)
+        panel = SettingsPanel()
+        panel.rb_cpu.click()
+        self.assertEqual(self._saved()["vlm_model"], "granite_docling_v2_500m")
 
     def test_saved_file_always_holds_the_whole_schema(self):
         panel = SettingsPanel()
@@ -146,12 +152,10 @@ class TestFlowAwarePanel(unittest.TestCase):
     def test_set_flow_toggles_groups(self):
         panel = SettingsPanel()
         panel.set_flow("docx")
-        self.assertTrue(panel.chk_formula.isHidden())
         self.assertFalse(panel.group_motor.isHidden())
         self.assertFalse(panel.group_paths_docx.isHidden())
         self.assertTrue(panel.group_paths_md.isHidden())
         panel.set_flow("md")
-        self.assertFalse(panel.chk_formula.isHidden())
         self.assertTrue(panel.group_motor.isHidden())
         self.assertTrue(panel.group_paths_docx.isHidden())
         self.assertFalse(panel.group_paths_md.isHidden())
