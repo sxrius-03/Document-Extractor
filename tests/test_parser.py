@@ -33,10 +33,13 @@ class MockVlmConvertOptions:
 
 class MockVlmPipelineOptions:
     def __init__(self, vlm_options=None, accelerator_options=None,
-                 generate_page_images=False):
+                 generate_page_images=False, generate_picture_images=False,
+                 images_scale=1.0):
         self.vlm_options = vlm_options
         self.accelerator_options = accelerator_options
         self.generate_page_images = generate_page_images
+        self.generate_picture_images = generate_picture_images
+        self.images_scale = images_scale
 
 class MockInputFormat:
     PDF = "pdf"

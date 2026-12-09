@@ -38,10 +38,13 @@ class FakeAcceleratorOptions:
 
 class FakeVlmPipelineOptions:
     def __init__(self, vlm_options=None, accelerator_options=None,
-                 generate_page_images=False):
+                 generate_page_images=False, generate_picture_images=False,
+                 images_scale=1.0):
         self.vlm_options = vlm_options
         self.accelerator_options = accelerator_options
         self.generate_page_images = generate_page_images
+        self.generate_picture_images = generate_picture_images
+        self.images_scale = images_scale
 
 
 class FakeTransformersVlmEngineOptions:
@@ -130,6 +133,15 @@ class TestBuildVlmOptions(unittest.TestCase):
     def test_page_images_generated_for_figure_crops(self):
         opts = self._build({}, "cuda")
         self.assertTrue(opts.generate_page_images)
+
+    def test_picture_images_generated_with_default_scale(self):
+        opts = self._build({}, "cuda")
+        self.assertIs(opts.generate_picture_images, True)
+        self.assertEqual(opts.images_scale, 2.0)
+
+    def test_images_scale_config_override_honored(self):
+        opts = self._build({"images_scale": 3.0}, "cuda")
+        self.assertEqual(opts.images_scale, 3.0)
 
     def test_500m_gets_density_router(self):
         opts = self._build({}, "cpu")

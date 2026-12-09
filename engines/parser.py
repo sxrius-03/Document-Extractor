@@ -443,6 +443,8 @@ def build_vlm_options(config, resolved_device):
             num_threads=int(config.get("num_threads",
                                        _SCHEMA["num_threads"]))),
         generate_page_images=True,
+        generate_picture_images=True,
+        images_scale=float(config.get("images_scale", 2.0)),
     )
 
 
