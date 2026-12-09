@@ -18,12 +18,12 @@ Saída JSON no stdout, progresso NDJSON em `--progress`/`--progress-file`, códi
 - **Multi-format support** — PDF, DOCX, PPTX, Samsung Notes
 - **Whole folders in, same tree out** — drop a folder, pick one with **Adicionar na Fila → Pasta…** (or pass one to the CLI), and every supported file inside it, subfolders included, is converted into a mirrored output tree
 - **Two output flows** — Markdown, or editable DOCX from PDFs and images, selected at the top of the window; the DOCX keeps real Word heading styles, tables and embedded figures
-- **Two engines in the DOCX flow** — `layout` (pdf2docx, PDF with selectable text, keeps the original position) and `OCR` (Docling, scans and images), chosen per file
+- **Two engines in the DOCX flow** — `layout` (pdf2docx, PDF with selectable text, keeps the original position) and `VLM` (Granite Docling V2, scans and images), chosen per file
 - **Formulas as LaTeX** — equations come out as `$$...$$` instead of being dropped
 - **LaTeX accents repaired** — PDFs that store accents as separate glyphs ("fun¸ c˜ oes") are recomposed into real words ("funções")
 - **Hardware-accelerated extraction** — CUDA GPU or CPU (auto-detected)
 - **Chunked PDF processing** — handles large documents (>20 pages) without OOM errors
-- **Image extraction** — crops and saves embedded figures; embeds OCR text into Markdown
+- **Image extraction** — crops and saves embedded figures
 - **Configurable output** — user-defined Markdown and image output directories
 - **Simulation mode** — functional without Docling installed (useful for UI development)
 
@@ -41,7 +41,7 @@ python main.py
 
 - Python 3.10+
 - PyQt6
-- Docling (`pip install docling`) — optional; simulation mode activates when absent
+- Docling 2.x com presets granite_docling_v2 (`pip install docling "transformers>=5.23.0"`): optional; simulation mode activates when absent
 - CUDA-enabled PyTorch (optional, for GPU acceleration):
   ```bash
   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
@@ -58,10 +58,10 @@ Document-Extractor/
 ├── requirements.txt      # Pinned Python dependencies
 ├── engines/
 │   ├── parser.py         # Core extraction logic, hardware detection, config I/O
-│   ├── utils.py          # OCR utilities, image extraction, Markdown cleaning
+│   ├── utils.py          # image extraction, Markdown cleaning
 │   ├── extract_docx.py   # Word document extractor
 │   ├── extract_pptx.py   # PowerPoint extractor
-│   ├── to_docx.py        # PDF/image -> DOCX (layout e OCR)
+│   ├── to_docx.py        # PDF/image -> DOCX (layout e VLM)
 ├── tests/
 │   ├── test_config.py    # Configuration load/save tests
 │   ├── test_parser.py    # Parser unit tests
@@ -79,7 +79,7 @@ Runtime behavior is controlled via `config.json`:
 | `md_path` | directory path | file's directory | Output directory for `.md` files |
 | `docx_path` | directory path | empty (the run fails per file) | Output directory for `.docx` files (DOCX flow) |
 | `img_path` | directory path | `md_path/_imagens` | Output directory for extracted images |
-| `num_threads` | integer | `4` | Docling pipeline thread count |
+| `num_threads` | integer | `4` | Motor VLM: threads do accelerator no device CPU |
 
 ## Documentation
 

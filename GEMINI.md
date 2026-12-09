@@ -8,7 +8,7 @@ Document Extractor is a native **PyQt6 desktop** tool for local document layout 
 
 Two output flows: **Markdown** (document → `.md`, as always) and **PDF → DOCX**
 (PDF or image → editable `.docx`). The DOCX flow has two engines: **layout**
-(`pdf2docx`, PDF with text) and **OCR** (Docling, scanned or image).
+(`pdf2docx`, PDF with text) and **VLM** (Granite Docling V2, scanned or image).
 
 ### Core Value
 Enable users to reliably extract high-fidelity Markdown structure and cropped figures/images from local documents using their system's full computing power (CPU/GPU) without crashing the application.
@@ -17,9 +17,9 @@ Enable users to reliably extract high-fidelity Markdown structure and cropped fi
 
 - **Core Language**: Python 3.12 (with Windows UTF-8 reconfigurations and pywin32 bindings).
 - **UI**: PyQt6 (v6.11) desktop, Fusion style, split-pane `QSplitter` layout.
-- **Extraction Engines**: IBM Docling Engine (v2.95.0, docling-core, docling-ibm-models, docling-parse) for core document structure, PyPDFium2 (v5.8.0) for page queries, and python-docx, python-pptx, openpyxl, xlsxwriter for Office formats.
+- **Extraction Engines**: Granite Docling V2 (VLM pipeline) (docling v2.157.0, docling-core v2.110.0, docling-ibm-models v4.0.5, docling-parse v7.29.0, transformers v5.27.0) for core document structure, PyPDFium2 (v5.8.0) for page queries, and python-docx, python-pptx, openpyxl, xlsxwriter for Office formats.
 - **Hardware Acceleration**: PyTorch (v2.11.0+cu128) compiled with NVIDIA CUDA 12.8, HF Accelerate (v1.13.0), Safetensors, and Transformers.
-- **OCR Support**: pytesseract (full-page Portuguese `por` fallback) and EasyOCR (specialized for inline sub/superscripts).
+- **Scan/Image Reading**: the Granite Docling V2 VLM pipeline reads scanned pages and images; there is no separate OCR engine.
 - **Geometry & Math**: NumPy, Pandas, SciPy, Shapely, PyClipper, Rtree, and NetworkX.
 - **Process Architecture**: Multiprocessing Process isolation (safety for segmentation faults & OOMs), thread monitoring, and Filelock synchronization.
 

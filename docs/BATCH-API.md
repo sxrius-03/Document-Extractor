@@ -47,8 +47,8 @@ O motor é escolhido sozinho, arquivo a arquivo:
 - **Layout** (`pdf2docx`): PDF com texto em todas as páginas. Preserva fonte,
   tamanho e posição. O arquivo converte numa chamada só: o progresso é por
   arquivo, não por página.
-- **OCR** (Docling): imagem, ou PDF com qualquer página sem texto (escaneado ou
-  híbrido). O arquivo inteiro vai para o Docling. Títulos viram estilos
+- **VLM** (Granite Docling V2): imagem, ou PDF com qualquer página sem texto (escaneado ou
+  híbrido). O arquivo inteiro vai para o pipeline VLM. Títulos viram estilos
   `Heading 1` a `Heading 9`; listas e tabelas viram estilos e tabelas do Word;
   figuras ficam embutidas no `.docx`. Título com nível incerto vira
   `Heading 2` e um aviso (`warn`) no log.
@@ -72,7 +72,7 @@ Nunca grava ao lado da origem.
 o traço de caneta **não** é convertido nem passa por OCR — no lugar dele, na
 posição em que aparece, fica o marcador `<parte desenhada>`. Quando a nota
 carrega o PDF de origem (metade delas carrega), esse PDF atravessa o mesmo
-pipeline Docling dos demais formatos, com as figuras recortadas indo para a
+pipeline VLM dos demais formatos, com as figuras recortadas indo para a
 pasta `imagens/` do destino — não para o temporário de onde o PDF foi extraído.
 Nota inteiramente manuscrita **não é erro**: converte com sucesso, só com os
 marcadores e um aviso em `warnings`.
@@ -177,7 +177,7 @@ Passe `on_event` para acompanhar em tempo real. O callback recebe dicts, e
 | `log` | mensagem do motor | `level` (`info`/`warn`/`error`), `message` |
 | `progress` | por bloco de páginas | `current` e `total` **de páginas** |
 | `file_done` | ao fim de cada arquivo | `success`, `output`, `error` |
-| `engine` | início de cada arquivo do fluxo `docx` | `engine`: `layout` ou `ocr`. Só informativo: não encerra o arquivo (o `file_done` é que encerra) |
+| `engine` | início de cada arquivo do fluxo `docx` | `engine`: `layout` ou `ocr` (o valor `ocr` é o nome interno da rota VLM). Só informativo: não encerra o arquivo (o `file_done` é que encerra) |
 
 - `index` / `batch_total` → posição **no lote** (arquivo 3 de 40).
 - `current` / `total` no `progress` → posição **dentro do documento** (página
@@ -218,8 +218,6 @@ python -m batch <arquivos ou globs> [opções]
 | `--out <pasta>` | pasta de saída do fluxo ativo (default: `md_path` no `md`, `docx_path` no `docx`) |
 | `--to md\|docx` | fluxo: documento → Markdown (default) ou PDF/imagem → DOCX |
 | `--resume` | pula o que já converteu, ver [Retomada](#retomada---resume). Default: desligado |
-| `--ocr auto\|on\|off` | OCR no fluxo `md`. No fluxo `docx` o OCR do Docling é sempre usado para páginas sem texto, e a flag não vale |
-| `--formula auto\|on\|off` | enriquecimento de fórmula (LaTeX) |
 | `--workers <n>` | processos persistentes que reusam os modelos entre arquivos (default 2). `0` volta a um subprocesso por arquivo |
 | `--json` | imprime o resultado final como JSON no **stdout** |
 | `--progress` | transmite os eventos como **NDJSON no stderr**, um por linha |
@@ -227,6 +225,8 @@ python -m batch <arquivos ou globs> [opções]
 | `--device auto\|cpu\|gpu` | aceleração |
 | `--threads <n>` | threads de CPU do pipeline |
 | `--timeout <s>` | teto por arquivo (default 1800) |
+
+Flags --formula/--ocr removidas: o pipeline VLM decodifica formulas e le scans por padrao.
 
 **Códigos de saída:** `0` tudo converteu · `1` pelo menos um arquivo falhou ·
 `2` nenhum arquivo de entrada encontrado.
@@ -325,31 +325,27 @@ valores **só naquela execução**:
 ```python
 convert_batch(paths, md_dir="C:/saida",
               overrides={"device": "cpu", "num_threads": 4,
-                         "formula_enrichment": False})
+                         "vlm_model": "granite_docling_v2_500m"})
 ```
 
 | Chave | Significado |
 | --- | --- |
 | `device` | `auto` / `cpu` / `gpu`. GPU indisponível cai para CPU com aviso no log. |
-| `num_threads` | Threads de CPU do pipeline Docling. Default: núcleos **físicos** da máquina. Acima disso é SMT, que rende pouco em inferência. |
+| `num_threads` | Motor VLM: threads do accelerator no device CPU. Default: núcleos **físicos** da máquina. Acima disso é SMT, que rende pouco em inferência. |
 | `md_path` | Pasta dos `.md`. As imagens derivam dela; não há caminho separado. |
 | `docx_path` | Pasta dos `.docx` (fluxo `docx`). Vazia: cada arquivo falha com erro, sem gravar ao lado da origem. |
-| `formula_enrichment` | Equações viram LaTeX (`$$...$$`) em vez de `<!-- formula-not-decoded -->`. Baixa um modelo na primeira execução e deixa a conversão mais lenta. |
+| `vlm_model` | Preset do pipeline VLM (`granite_docling_v2_2b` ou `granite_docling_v2_500m`); vazio deixa o device decidir (CUDA: 2B, CPU: 500M). |
 
-**OCR no fluxo `md`.** `ocr` (`--ocr`) em `auto` liga só para PDF sem camada de
-texto. Ligar OCR num PDF que já tem texto **destrói** o documento: a passada de
-OCR substitui a camada de texto que o PDF já tinha (um handout de 154 linhas
-virou 4). Figuras recortadas não passam por OCR: o texto lido delas era ruído.
-PDF digitalizado com OCR desligado converte vazio e diz isso em `warnings`.
-No fluxo `docx`, o OCR é sempre o do Docling (ver [Dois fluxos](#dois-fluxos)).
+**Leitura de scans no fluxo `md`.** O pipeline VLM Granite Docling V2 lê páginas
+escaneadas e imagens por padrão; não há chave `ocr` nem flag correspondente.
+Figuras recortadas não passam por OCR: o texto lido delas era ruído.
+No fluxo `docx`, scans e imagens também vão para o pipeline VLM (ver [Dois fluxos](#dois-fluxos)).
 
 Documento que não produz texto nenhum sai com `success: true` **e** um aviso em
 `warnings`: sem ele, um `.md` vazio passaria por conversão bem sucedida.
 
 Pela mesma razão, **uma conversão que não produz um único caractere também
-avisa** (`warn`, e a mensagem entra em `warnings`). Um PDF digitalizado com o
-OCR desligado gera um `.md` vazio e um `success: true`: sem o aviso, o lote
-inteiro passa por convertido. Numa nota Samsung, o aviso nomeia o PDF embutido
+avisa** (`warn`, e a mensagem entra em `warnings`). Numa nota Samsung, o aviso nomeia o PDF embutido
 que não rendeu texto.
 
 ---
