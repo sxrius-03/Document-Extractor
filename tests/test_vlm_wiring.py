@@ -44,15 +44,30 @@ class FakeVlmPipelineOptions:
         self.generate_page_images = generate_page_images
 
 
-def _fake_docling_modules():
+class FakeTransformersVlmEngineOptions:
+    pass
+
+
+def _fake_docling_modules(repo_overrides=None):
     acc = types.ModuleType("docling.datamodel.accelerator_options")
     acc.AcceleratorDevice = types.SimpleNamespace(CUDA="cuda", CPU="cpu")
     acc.AcceleratorOptions = FakeAcceleratorOptions
     po = types.ModuleType("docling.datamodel.pipeline_options")
-    po.VlmConvertOptions = FakeVlmConvertOptions
+    opts_cls = FakeVlmConvertOptions
+    if repo_overrides:
+        class WrongRepoOptions(FakeVlmConvertOptions):
+            @classmethod
+            def from_preset(cls, preset, engine_options=None):
+                inst = super().from_preset(preset, engine_options)
+                if preset in repo_overrides:
+                    inst.model_spec.default_repo_id = repo_overrides[preset]
+                return inst
+
+        opts_cls = WrongRepoOptions
+    po.VlmConvertOptions = opts_cls
     po.VlmPipelineOptions = FakeVlmPipelineOptions
     eo = types.ModuleType("docling.datamodel.vlm_engine_options")
-    eo.TransformersVlmEngineOptions = object
+    eo.TransformersVlmEngineOptions = FakeTransformersVlmEngineOptions
     return {
         "docling.datamodel.accelerator_options": acc,
         "docling.datamodel.pipeline_options": po,
@@ -61,9 +76,10 @@ def _fake_docling_modules():
 
 
 class TestBuildVlmOptions(unittest.TestCase):
-    def _build(self, config, device):
+    def _build(self, config, device, repo_overrides=None):
         from engines.parser import build_vlm_options
-        with patch.dict(sys.modules, _fake_docling_modules()):
+        with patch.dict(sys.modules,
+                        _fake_docling_modules(repo_overrides)):
             return build_vlm_options(config, device)
 
     def test_cuda_picks_2b_repo(self):
@@ -88,6 +104,24 @@ class TestBuildVlmOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._build({"vlm_model": "granite_docling"}, "cuda")
 
+    def test_unknown_preset_fails_closed_with_value_error(self):
+        with self.assertRaises(ValueError):
+            self._build({"vlm_model": "granite_docling_v99_bogus"}, "cuda")
+
+    def test_repo_mismatch_on_v2_preset_fails_closed(self):
+        with self.assertRaises(ValueError):
+            self._build({}, "cuda", repo_overrides={
+                "granite_docling_v2_2b": "ibm-granite/granite-docling-258M"})
+
+    def test_engine_is_pinned_to_transformers(self):
+        opts = self._build({}, "cpu")
+        self.assertIsInstance(opts.vlm_options.engine_options,
+                              FakeTransformersVlmEngineOptions)
+
+    def test_schema_default_vlm_model_is_empty(self):
+        import config_schema
+        self.assertEqual(config_schema.DEFAULT_CONFIG["vlm_model"], "")
+
     def test_threads_and_device_reach_the_accelerator(self):
         opts = self._build({"num_threads": 3}, "cpu")
         self.assertEqual(opts.accelerator_options.num_threads, 3)
@@ -102,6 +136,11 @@ class TestBuildVlmOptions(unittest.TestCase):
         extra = opts.vlm_options.model_spec.extra_generation_config
         self.assertEqual(extra.get("extra_processor_kwargs"),
                          {"fine_route": "auto"})
+
+    def test_2b_does_not_get_density_router(self):
+        opts = self._build({}, "cuda")
+        extra = opts.vlm_options.model_spec.extra_generation_config
+        self.assertNotIn("extra_processor_kwargs", extra)
 
 
 class TestPanelHasNoFormulaToggle(unittest.TestCase):

@@ -403,11 +403,15 @@ def build_vlm_options(config, resolved_device):
     config = config or {}
     preset = (config.get("vlm_model")
               or VLM_PRESETS.get(resolved_device, "granite_docling_v2_500m"))
+    expected_repo = VLM_REPOS.get(preset)
+    if expected_repo is None:
+        raise ValueError(
+            f"Preset VLM {preset!r} nao e Granite Docling V2. Recusado: "
+            f"so granite_docling_v2_2b e granite_docling_v2_500m rodam aqui.")
     vlm_options = VlmConvertOptions.from_preset(
         preset, engine_options=TransformersVlmEngineOptions())
-    expected_repo = VLM_REPOS.get(preset)
     repo_id = vlm_options.model_spec.default_repo_id
-    if expected_repo is None or repo_id != expected_repo:
+    if repo_id != expected_repo:
         raise ValueError(
             f"Preset VLM {preset!r} resolveu para {repo_id!r}, esperado "
             f"{expected_repo!r}. Recusado: so Granite Docling V2 roda aqui.")
