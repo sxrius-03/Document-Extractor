@@ -1,42 +1,42 @@
-# Batch API & Configuração de Verdade Implementation Plan
+# Batch API & Real Configuration Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Preparar a ferramenta para uso massivo: uma API/CLI que um agente possa acionar para despachar lotes sem GUI, e fazer com que as configuracoes do painel realmente controlem a extracao.
+**Goal:** Prepare the tool for massive use: an API/CLI an agent can drive to dispatch batches without a GUI, and make the panel settings actually control extraction.
 
-**Architecture:** `batch.py` na raiz expoe `convert_batch(paths, ...) -> list[dict]` e um CLI `python -m batch` que imprime JSON — mesma pilha da GUI (`parser_worker` em processo isolado), sem Qt. As chaves de OCR deixam de ser decorativas: `engines/utils.py` e `engines/extract_pdf.py` passam a ler o `config.json` em vez de constantes de modulo. O seletor de `img_path` sai da UI: as imagens sempre nascem numa subpasta dentro de `md_path`.
+**Architecture:** `batch.py` at the root exposes `convert_batch(paths, ...) -> list[dict]` and a CLI `python -m batch` that prints JSON, the same stack as the GUI (`parser_worker` in an isolated process), without Qt. The OCR keys stop being decorative: `engines/utils.py` and `engines/extract_pdf.py` now read `config.json` instead of module constants. The `img_path` selector leaves the UI: images always land in a subfolder inside `md_path`.
 
 **Tech Stack:** Python 3.12, PyQt6 6.11, pytesseract, unittest
 
 **Spec:** `docs/superpowers/specs/2026-08-27-desktop-transition-design.md`
 
-## O que este plano corrige (achados, nao suposicoes)
+## What this plan fixes (findings, not assumptions)
 
-1. **As configuracoes de OCR nao fazem nada.** `ocr_enabled`, `tesseract_path` e
-   `ocr_language` sao gravados no `config.json` e lidos por **ninguem**. O
-   caminho esta hardcoded em `engines/utils.py:19` e o idioma em
-   `OCR_LANG = "por"` (`utils.py:22`). Marcar "Enable OCR" hoje e decorativo.
-2. **Valor de ambiente hardcoded.** `TESSERACT_CMD = r"C:\Program Files\..."`
-   contraria a regra do ecossistema. Vai para config com autodeteccao.
-3. **Duas fontes de verdade para threads.** `parser.py:340` assume `4` quando a
-   chave falta; `DEFAULT_CONFIG` diz `1`. O hardware do Eduardo tem 8 nucleos
-   fisicos e o config esta em `1` — ou seja, rodando com um oitavo da CPU.
-4. **`img_path` e um seletor que nao deveria existir.** Por decisao do Eduardo,
-   imagens vao sempre para uma subpasta dentro de `md_path`.
+1. **The OCR settings do nothing.** `ocr_enabled`, `tesseract_path` and
+   `ocr_language` are written to `config.json` and read by **nobody**. The
+   path is hardcoded in `engines/utils.py:19` and the language in
+   `OCR_LANG = "por"` (`utils.py:22`). Checking "Enable OCR" today is decorative.
+2. **Hardcoded environment value.** `TESSERACT_CMD = r"C:\Program Files\..."`
+   violates the ecosystem rule. It moves to config with autodetection.
+3. **Two sources of truth for threads.** `parser.py:340` assumes `4` when the
+   key is missing; `DEFAULT_CONFIG` says `1`. Eduardo's hardware has 8 physical
+   cores and the config is at `1`, that is, running on one eighth of the CPU.
+4. **`img_path` is a selector that should not exist.** By Eduardo's decision,
+   images always go to a subfolder inside `md_path`.
 
 ## Global Constraints
 
-- Nada de valor de ambiente hardcoded: caminho de Tesseract vem de config ou
-  autodeteccao, nunca de constante no codigo.
-- A API de lote **nao importa PyQt6**. Um agente headless nao pode depender de Qt.
-- Extracao continua em `multiprocessing.Process` isolado, tambem no modo CLI.
-- Falha de um arquivo no lote nao interrompe os demais.
-- Nenhum teste sobe Docling/PyTorch de verdade.
-- A suite parte de 126 testes verdes; nenhum pode quebrar.
+- No hardcoded environment value: the Tesseract path comes from config or
+  autodetection, never from a constant in the code.
+- The batch API **does not import PyQt6**. A headless agent cannot depend on Qt.
+- Extraction stays in an isolated `multiprocessing.Process`, also in CLI mode.
+- Failure of one file in the batch does not interrupt the others.
+- No test actually loads Docling/PyTorch.
+- The suite starts from 126 green tests; none may break.
 
 ---
 
-### Task 1: Fonte unica de verdade para a configuracao
+### Task 1: Single source of truth for configuration
 
 **Files:**
 - Create: `config_schema.py`
@@ -46,10 +46,10 @@
 **Interfaces:**
 - Produces: `DEFAULT_CONFIG`, `load_config()`, `save_config(cfg)`, `resolve_tesseract()`, `resolve_ocr_languages()`, `image_dir_for(md_dir)`
 
-Hoje o schema vive em `settings_panel.py`, que importa Qt. A CLI nao pode
-depender disso, entao o schema sai para um modulo sem Qt que os dois usam.
+Today the schema lives in `settings_panel.py`, which imports Qt. The CLI cannot
+depend on that, so the schema moves to a Qt-free module that both use.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [ ] **Step 1: Write the failing test**
 
 ```python
 # tests/test_config_schema.py
@@ -119,19 +119,19 @@ class TestImageDir(unittest.TestCase):
         self.assertEqual(image_dir_for("C:/out"), os.path.join("C:/out", "imagens"))
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 2: Run and watch it fail**
 
 Run: `python -m unittest tests.test_config_schema -v`
-Expected: FAIL com `ModuleNotFoundError: No module named 'config_schema'`
+Expected: FAIL with `ModuleNotFoundError: No module named 'config_schema'`
 
-- [ ] **Step 3: Implementar**
+- [ ] **Step 3: Implement**
 
 ```python
 # config_schema.py
-"""Schema e resolucao de configuracao. Sem Qt: a CLI de lote usa este modulo.
+"""Configuration schema and resolution. No Qt: the batch CLI uses this module.
 
-Nenhum valor de ambiente hardcoded — o caminho do Tesseract vem do config ou
-da autodeteccao, nunca de uma constante no codigo.
+No hardcoded environment value: the Tesseract path comes from config or
+autodetection, never from a constant in the code.
 """
 import json
 import os
@@ -148,8 +148,8 @@ _TESSERACT_CANDIDATES = [
 
 
 def default_threads():
-    """Nucleos fisicos, nao logicos: acima disso e SMT, que em carga de
-    inferencia costuma render pouco e as vezes atrapalha."""
+    """Physical cores, not logical: above that is SMT, which under inference
+    load usually yields little and sometimes gets in the way."""
     logical = os.cpu_count() or 2
     return max(1, logical // 2)
 
@@ -196,8 +196,9 @@ def _autodetect_tesseract():
 
 
 def resolve_tesseract(cfg):
-    """Caminho configurado vence, desde que ainda exista. Um caminho salvo que
-    sumiu (Tesseract desinstalado) cai para a autodeteccao em vez de quebrar."""
+    """The configured path wins as long as it still exists. A saved path that
+    vanished (Tesseract uninstalled) falls back to autodetection instead of
+    breaking."""
     configured = (cfg or {}).get("tesseract_path") or ""
     if configured and os.path.isfile(configured):
         return configured
@@ -205,7 +206,7 @@ def resolve_tesseract(cfg):
 
 
 def installed_languages():
-    """Le os .traineddata instalados."""
+    """Reads the installed .traineddata files."""
     exe = _autodetect_tesseract()
     roots = [os.path.join(os.path.expanduser("~"), ".tessdata")]
     if exe:
@@ -225,9 +226,9 @@ def installed_languages():
 
 
 def resolve_ocr_languages(cfg):
-    """"auto" nao existe no Tesseract: o que existe e passar varios idiomas
-    numa passada so e deixar o motor decidir por palavra. Montamos essa lista a
-    partir do que esta instalado, com portugues na frente."""
+    """"auto" does not exist in Tesseract: what exists is passing several
+    languages in a single pass and letting the engine decide per word. We build
+    that list from what is installed, with Portuguese first."""
     configured = (cfg or {}).get("ocr_language", "auto").strip() or "auto"
     if configured != "auto":
         return configured
@@ -239,32 +240,32 @@ def resolve_ocr_languages(cfg):
 
 
 def image_dir_for(md_dir):
-    """As imagens sempre nascem numa subpasta do destino do Markdown."""
+    """Images always land in a subfolder of the Markdown destination."""
     return os.path.join(md_dir, IMAGE_SUBDIR)
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [ ] **Step 4: Run and watch it pass**
 
 Run: `python -m unittest tests.test_config_schema -v`
 Expected: 13 tests, OK
 
-- [ ] **Step 5: Repontar `settings_panel.py` e `engines/parser.py` para o schema**
+- [ ] **Step 5: Repoint `settings_panel.py` and `engines/parser.py` to the schema**
 
-`settings_panel.DEFAULT_CONFIG` e `load_merged_config` passam a delegar para
-`config_schema`, mantendo os nomes que os testes existentes usam.
-`parser.py:340` passa a ler `config_schema.DEFAULT_CONFIG["num_threads"]` em
-vez do literal `4`.
+`settings_panel.DEFAULT_CONFIG` and `load_merged_config` now delegate to
+`config_schema`, keeping the names existing tests use.
+`parser.py:340` now reads `config_schema.DEFAULT_CONFIG["num_threads"]` instead
+of the literal `4`.
 
-- [ ] **Step 6: Rodar a suite inteira**
+- [ ] **Step 6: Run the whole suite**
 
 Run: `powershell -File .\run_tests.ps1`
-Expected: os 126 anteriores continuam verdes
+Expected: the previous 126 stay green
 
 - [ ] **Step 7: Commit**
 
 ---
 
-### Task 2: Ligar as configuracoes de OCR na extracao
+### Task 2: Wire the OCR settings into extraction
 
 **Files:**
 - Modify: `engines/utils.py`, `engines/extract_pdf.py`
@@ -274,9 +275,9 @@ Expected: os 126 anteriores continuam verdes
 - Consumes: `config_schema.resolve_tesseract`, `resolve_ocr_languages`
 - Produces: `engines.utils.configure_ocr(cfg) -> bool`
 
-O ponto do plano: hoje o painel escreve e ninguem le.
+The point of the plan: today the panel writes and nobody reads.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [ ] **Step 1: Write the failing test**
 
 ```python
 # tests/test_ocr_wiring.py
@@ -310,42 +311,42 @@ class TestOcrWiring(unittest.TestCase):
         self.assertNotIn(r"C:\Program Files\Tesseract-OCR", source)
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 2: Run and watch it fail**
 
-Expected: FAIL — `configure_ocr` nao existe, e o ultimo teste acusa o caminho
-hardcoded ainda presente.
+Expected: FAIL: `configure_ocr` does not exist, and the last test flags the
+hardcoded path still present.
 
-- [ ] **Step 3: Implementar**
+- [ ] **Step 3: Implement**
 
-Substituir as constantes `TESSERACT_CMD` e `OCR_LANG` por estado de modulo
-alimentado por `configure_ocr(cfg)`, com `tesseract_cmd()` e `ocr_language()`
-como leitores. Todas as chamadas `pytesseract.image_to_string(..., lang=OCR_LANG)`
-passam a usar `ocr_language()`. `parse_document` chama `configure_ocr(config)`
-uma vez, no inicio, e emite `log/warn` quando o OCR estava ligado mas o
-Tesseract nao foi encontrado — silencio aqui e o que faz o usuario achar que
-OCR rodou.
+Replace the `TESSERACT_CMD` and `OCR_LANG` constants with module state
+fed by `configure_ocr(cfg)`, with `tesseract_cmd()` and `ocr_language()`
+as readers. Every `pytesseract.image_to_string(..., lang=OCR_LANG)` call
+now uses `ocr_language()`. `parse_document` calls `configure_ocr(config)`
+once, at the start, and emits `log/warn` when OCR was on but
+Tesseract was not found: silence here is what makes the user think
+OCR ran.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [ ] **Step 4: Run and watch it pass**
 
-- [ ] **Step 5: Provar que o teste pega regressao**
+- [ ] **Step 5: Prove that the test catches regression**
 
-Devolver o literal `C:\Program Files\Tesseract-OCR\tesseract.exe` ao modulo.
-Expected: `test_no_hardcoded_tesseract_path_remains` FALHA.
+Put the literal `C:\Program Files\Tesseract-OCR\tesseract.exe` back into the module.
+Expected: `test_no_hardcoded_tesseract_path_remains` FAILS.
 
 - [ ] **Step 6: Commit**
 
 ---
 
-### Task 3: Imagens em subpasta do Markdown, seletor removido
+### Task 3: Images in a Markdown subfolder, selector removed
 
 **Files:**
 - Modify: `engines/parser.py`, `settings_panel.py`, `config_schema.py`
 - Test: `tests/test_settings_panel.py`, `tests/test_config_schema.py`
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [ ] **Step 1: Write the failing test**
 
 ```python
-# acrescentar a tests/test_settings_panel.py
+# append to tests/test_settings_panel.py
 def test_image_path_selector_is_gone(self):
     panel = SettingsPanel()
     self.assertFalse(hasattr(panel, "img_path_display"))
@@ -357,22 +358,22 @@ def test_saved_config_has_no_img_path_key(self):
     self.assertNotIn("img_path", self._saved())
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 2: Run and watch it fail**
 
-- [ ] **Step 3: Implementar**
+- [ ] **Step 3: Implement**
 
-Remover os dois widgets do grupo Paths, tirar `img_path` do schema, e fazer
-`parse_document` derivar o destino com `image_dir_for(md_dir)`. Config antigo
-que ainda tenha `img_path` e simplesmente ignorado — o merge nao propaga chave
-fora do schema.
+Remove the two widgets from the Paths group, drop `img_path` from the schema, and make
+`parse_document` derive the destination with `image_dir_for(md_dir)`. An old config
+that still has `img_path` is simply ignored: the merge does not propagate a key
+outside the schema.
 
-- [ ] **Step 4: Rodar e ver passar; conferir a janela com screenshot**
+- [ ] **Step 4: Run and watch it pass; check the window with a screenshot**
 
 - [ ] **Step 5: Commit**
 
 ---
 
-### Task 4: API de lote e CLI para o agente
+### Task 4: Batch API and CLI for the agent
 
 **Files:**
 - Create: `batch.py`
@@ -382,9 +383,9 @@ fora do schema.
 - Produces: `convert_batch(paths, md_dir=None, on_event=None) -> list[dict]`,
   `main(argv) -> int`
 
-Sem Qt: um agente headless nao pode depender de PyQt6 instalado nem de display.
+No Qt: a headless agent cannot depend on PyQt6 being installed or on a display.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [ ] **Step 1: Write the failing test**
 
 ```python
 # tests/test_batch.py
@@ -462,40 +463,40 @@ class TestCli(unittest.TestCase):
         self.assertEqual(code, 1)
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 2: Run and watch it fail**
 
-- [ ] **Step 3: Implementar**
+- [ ] **Step 3: Implement**
 
-`_run_one(path, **kwargs)` roda `parser_worker` num `multiprocessing.Process`
-com fila, drenando ate o `{"type": "result"}` — a mesma pilha da GUI, sem Qt.
-`convert_batch` itera, grava `<nome>.md` em `md_dir` (default: `md_path` do
-config) e devolve uma lista de dicts com `input`, `success`, `output`, `error`.
-`main(argv, stdout)` faz o parse com `argparse` (`--out`, `--json`,
-`--device`, `--threads`, `--ocr/--no-ocr`, `--lang`), expande glob, e sai com
-codigo 1 se qualquer arquivo falhou.
+`_run_one(path, **kwargs)` runs `parser_worker` in a `multiprocessing.Process`
+with a queue, draining until the `{"type": "result"}`: the same stack as the GUI, without Qt.
+`convert_batch` iterates, writes `<nome>.md` to `md_dir` (default: `md_path` from
+config) and returns a list of dicts with `input`, `success`, `output`, `error`.
+`main(argv, stdout)` parses with `argparse` (`--out`, `--json`,
+`--device`, `--threads`, `--ocr/--no-ocr`, `--lang`), expands globs, and exits with
+code 1 if any file failed.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [ ] **Step 4: Run and watch it pass**
 
-- [ ] **Step 5: Rodar contra um PDF real, de ponta a ponta**
+- [ ] **Step 5: Run against a real PDF, end to end**
 
 Run: `python -m batch "caminho\para\artigo.pdf" --out <temp> --json`
-Expected: JSON com `success: true` e o `.md` em disco. Este e o unico passo
-que exercita o Docling de verdade; sem ele a API nunca foi provada.
+Expected: JSON with `success: true` and the `.md` on disk. This is the only step
+that actually exercises Docling; without it the API was never proven.
 
 - [ ] **Step 6: Commit**
 
 ---
 
-### Task 5: Deixar a configuracao legivel na propria janela
+### Task 5: Make configuration readable in the window itself
 
 **Files:**
 - Modify: `settings_panel.py`
 - Test: `tests/test_settings_panel.py`
 
-O Eduardo perguntou "o que seria o threads?". Se a resposta so existe no chat,
-a proxima pessoa (ou ele daqui a tres meses) pergunta de novo.
+Eduardo asked "what would threads be?". If the answer only exists in chat,
+the next person (or him three months from now) asks again.
 
-- [x] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_threads_control_explains_itself(self):
@@ -517,20 +518,20 @@ def test_tesseract_path_autofills_when_empty(self):
     self.assertTrue(panel.tesseract_display.text())
 ```
 
-- [x] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Run and watch it fail**
 
-- [x] **Step 3: Implementar**
+- [x] **Step 3: Implement**
 
-- ~~tooltip em `spin_threads`~~ — dispensado pelo Eduardo ("desconsidere o
-  tooltip"). O default ja nasce nos nucleos fisicos, e a explicacao esta em
+- ~~tooltip on `spin_threads`~~: waived by Eduardo ("disregard the
+  tooltip"). The default is born on the physical cores, and the explanation is in
   `docs/BATCH-API.md`.
-- `ocr_language` vira `QComboBox` com "Automatico" na frente e os idiomas
-  instalados em seguida (`installed_languages()`), em vez de campo livre onde
-  digitar `pt` (que nao existe; o certo e `por`) falha silenciosamente.
-- `tesseract_display` nasce preenchido com `resolve_tesseract()` quando o
-  config esta vazio, e o valor e persistido — "deixe salvo por padrao".
+- `ocr_language` becomes a `QComboBox` with "Automatico" first and the
+  installed languages after it (`installed_languages()`), instead of a free field where
+  typing `pt` (which does not exist; the right one is `por`) fails silently.
+- `tesseract_display` is born filled with `resolve_tesseract()` when
+  config is empty, and the value is persisted: "leave it saved by default".
 
-- [x] **Step 4: Rodar e ver passar; screenshot da janela**
+- [x] **Step 4: Run and watch it pass; screenshot of the window**
 
 - [x] **Step 5: Commit**
 
@@ -538,18 +539,18 @@ def test_tesseract_path_autofills_when_empty(self):
 
 ## Verification Criteria
 
-1. `powershell -File .\run_tests.ps1` verde.
-2. `python -m batch <pdf> --out <dir> --json` produz `.md` e JSON valido, **sem
-   PyQt6 importado** em nenhum ponto do caminho.
-3. Marcar/desmarcar OCR na GUI muda o comportamento real da extracao.
-4. Nenhum caminho de Tesseract hardcoded resta no codigo.
-5. A janela nao tem mais seletor de pasta de imagens.
-6. `config.json` novo nasce com `num_threads` igual aos nucleos fisicos.
+1. `powershell -File .\run_tests.ps1` green.
+2. `python -m batch <pdf> --out <dir> --json` produces `.md` and valid JSON, **with
+   no PyQt6 imported** anywhere in the path.
+3. Checking/unchecking OCR in the GUI changes the real extraction behavior.
+4. No hardcoded Tesseract path remains in the code.
+5. The window no longer has an image folder selector.
+6. A new `config.json` is born with `num_threads` equal to the physical cores.
 
 ## Must Haves
 
-1. Agente aciona lote por Python/CLI sem Qt e sem display.
-2. Configuracao de OCR deixa de ser decorativa.
-3. Zero valor de ambiente hardcoded.
-4. Imagens derivadas de `md_path`, sem seletor.
-5. Idioma de OCR automatico a partir do que esta instalado.
+1. An agent drives a batch through Python/CLI without Qt and without a display.
+2. OCR configuration stops being decorative.
+3. Zero hardcoded environment value.
+4. Images derived from `md_path`, with no selector.
+5. OCR language automatic from what is installed.

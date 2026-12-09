@@ -248,6 +248,62 @@ class TestUniqueDocxPath(unittest.TestCase):
         self.assertNotEqual(first, second)
 
 
+class TestEnsureSaneDpi(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_dpi_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def _cleanup(self, path):
+        def remove():
+            if path and os.path.exists(path):
+                os.remove(path)
+        self.addCleanup(remove)
+
+    def test_png_without_dpi_is_normalized(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "sem_dpi.png")
+        Image.new("RGB", (20, 10), "white").save(src)
+        out = _ensure_sane_dpi(src)
+        self._cleanup(out)
+        self.assertNotEqual(out, src)
+        with Image.open(out) as reopened:
+            dpi = reopened.info.get("dpi")
+        self.assertIsNotNone(dpi)
+        self.assertAlmostEqual(dpi[0], 200, places=2)
+        self.assertAlmostEqual(dpi[1], 200, places=2)
+
+    def test_png_with_sane_dpi_unchanged(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "com_dpi.png")
+        Image.new("RGB", (20, 10), "white").save(src, dpi=(300, 300))
+        self.assertEqual(_ensure_sane_dpi(src), src)
+
+    def test_multipage_tiff_with_absurd_dpi_preserves_frames(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "multi.tiff")
+        first = Image.new("RGB", (20, 10), "white")
+        second = Image.new("RGB", (20, 10), "black")
+        first.save(src, save_all=True, append_images=[second], dpi=(1, 1))
+        out = _ensure_sane_dpi(src)
+        self._cleanup(out)
+        self.assertNotEqual(out, src)
+        with Image.open(out) as reopened:
+            self.assertEqual(reopened.n_frames, 2)
+            dpi = reopened.info.get("dpi")
+        self.assertIsNotNone(dpi)
+        self.assertAlmostEqual(dpi[0], 200, places=2)
+        self.assertAlmostEqual(dpi[1], 200, places=2)
+
+
 class TestConvertToDocx(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="de_docx_")
@@ -358,6 +414,39 @@ class TestConvertToDocx(unittest.TestCase):
         self.assertTrue(result["success"], result["error"])
         self.assertLessEqual(len(target), 240)
         self.assertTrue(os.path.isfile(target))
+
+
+class TestConvertWithDoclingPartial(unittest.TestCase):
+    def test_supplied_converter_skips_label_and_warns_on_partial(self):
+        """Converter reusado (pool): rotulo so ao construir; status parcial
+        vira warn que o tracked() do convert_to_docx captura."""
+        from unittest.mock import patch
+
+        from docling_core.types.doc import DoclingDocument
+
+        from engines.to_docx import convert_with_docling
+
+        fake_result = type("R", (), {
+            "status": "ConversionStatus.PARTIAL_SUCCESS",
+            "document": DoclingDocument(name="t"),
+        })()
+
+        class FakeConverter:
+            def convert(self, src, **kwargs):
+                return fake_result
+
+        events = []
+        with patch("engines.parser.build_vlm_options") as build, \
+                patch("engines.parser.get_hardware_status",
+                      return_value={"cuda_available": False}):
+            convert_with_docling(SAMPLE_PDF, {}, lambda **e: events.append(e),
+                                 converter=FakeConverter())
+        build.assert_not_called()
+        self.assertFalse(any("Modelo VLM" in e.get("message", "")
+                             for e in events))
+        self.assertTrue(any(e.get("type") == "log" and e.get("level") == "warn"
+                            and "PARTIAL_SUCCESS" in e.get("message", "")
+                            for e in events), events)
 
 
 if __name__ == "__main__":

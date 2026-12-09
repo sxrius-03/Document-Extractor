@@ -28,10 +28,6 @@ from engines.to_docx import unique_docx_path
 # Teto por arquivo. Um documento que trava nao pode segurar o lote inteiro.
 DEFAULT_TIMEOUT_S = 1800
 
-# sentinela: "decide por arquivo" em vez de True/False fixo pro lote inteiro
-FORMULA_AUTO = "auto"
-OCR_AUTO = "auto"
-
 # nome fixo na raiz do destino: um lote espelhando dezenas de subpastas usa
 # UM log so, nao um por subpasta -- e o jeito de responder "o que falta" pra
 # arvore inteira numa leitura so
@@ -157,28 +153,6 @@ def _destination(path, root, target_dir):
     if relative == os.curdir:
         return base
     return os.path.join(base, relative)
-
-
-def _resolve_formula_flag(cfg, path):
-    """`formula_enrichment` do cfg vira bool por arquivo. FORMULA_AUTO chama
-    a heuristica; qualquer outra coisa (True/False explicito, ou ausente)
-    passa direto — comportamento de sempre para quem nao pediu auto."""
-    value = cfg.get("formula_enrichment", FORMULA_AUTO)
-    if value != FORMULA_AUTO:
-        return value
-    from engines.formula_fallback import likely_has_formulas
-    return likely_has_formulas(path)
-
-
-def _resolve_ocr_flag(cfg, path):
-    """`ocr` do cfg vira bool por arquivo. OCR_AUTO liga so pra doc sem
-    camada de texto (scan puro) -- ligar num PDF que ja tem texto DESTROI o
-    documento (comentario em engines/parser.py:build_pipeline_options)."""
-    value = cfg.get("ocr", OCR_AUTO)
-    if value != OCR_AUTO:
-        return value
-    from engines.formula_fallback import likely_is_scanned
-    return likely_is_scanned(path)
 
 
 def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
@@ -321,14 +295,9 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
 
         os.makedirs(destination, exist_ok=True)
         if flow == FLOW_DOCX:
-            # ocr=True: o fluxo docx usa sempre o converter OCR do Docling
-            # (o layout do pdf2docx nao usa modelo)
-            file_cfg = dict(cfg, flow=flow, docx_target=target, ocr=True,
-                            formula_enrichment=_resolve_formula_flag(cfg, path))
+            file_cfg = dict(cfg, flow=flow, docx_target=target)
         else:
-            file_cfg = dict(cfg, flow=flow, md_path=destination,
-                            formula_enrichment=_resolve_formula_flag(cfg, path),
-                            ocr=_resolve_ocr_flag(cfg, path))
+            file_cfg = dict(cfg, flow=flow, md_path=destination)
         runnable.append((path, index, destination, file_cfg))
 
     if not runnable:
@@ -360,37 +329,46 @@ def convert_batch(paths, md_dir=None, on_event=None, overrides=None,
 
 def _pool_worker(task_queue, result_queue, worker_id):
     """Processo persistente: consome (path, index, destination, file_cfg) da
-    fila ate receber None (pilula de veneno). Mantem ate 4 DocumentConverter
-    (combinacao formula/ocr on-off) vivos entre arquivos — e o que elimina o
-    cold-start de ~10s por arquivo medido no benchmark."""
+    fila ate receber None (pilula de veneno). Mantem um DocumentConverter
+    VLM vivo entre arquivos, o que elimina o cold-start de ~10s por
+    arquivo medido no benchmark."""
     import queue as _queue_mod
 
     from docling.datamodel.base_models import InputFormat
     from docling.document_converter import (
         DocumentConverter, ImageFormatOption, PdfFormatOption,
     )
+    from docling.pipeline.vlm_pipeline import VlmPipeline
 
-    from engines.parser import build_pipeline_options, get_hardware_status, parse_document
+    from engines.parser import (
+        build_vlm_options, get_hardware_status, parse_document, vlm_model_label,
+    )
 
     hw = get_hardware_status(use_cache=True)
-    resolved_device = "cuda" if hw["cuda_available"] else "cpu"
+    hw_cuda_available = hw["cuda_available"]
 
     converters = {}
 
-    def get_converter(use_formula, use_ocr):
-        key = (bool(use_formula), bool(use_ocr))
+    def get_converter(file_cfg):
+        device = "cuda" if (hw_cuda_available
+                            and file_cfg.get("device", "auto") != "cpu") else "cpu"
+        opts = build_vlm_options(file_cfg, device)
+        key = (vlm_model_label(opts), device)
         if key not in converters:
-            opts = build_pipeline_options(
-                dict(formula_enrichment=key[0], ocr=key[1]), resolved_device)
             converters[key] = DocumentConverter(
                 format_options={
-                    InputFormat.PDF: PdfFormatOption(pipeline_options=opts),
-                    InputFormat.IMAGE: ImageFormatOption(pipeline_options=opts)})
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_cls=VlmPipeline, pipeline_options=opts),
+                    InputFormat.IMAGE: ImageFormatOption(
+                        pipeline_cls=VlmPipeline, pipeline_options=opts)})
             # de novo depois da construcao: e so agora que transformers/torch
             # terminam de importar de verdade, e o import completo costuma
-            # resetar o proprio nivel de log da lib
+            # resetar o nivel de log da lib
             from engines.parser import silence_third_party_noise
             silence_third_party_noise()
+            result_queue.put({"type": "log", "level": "info",
+                              "message": f"Modelo VLM: {key[0]} ({device})",
+                              "worker": worker_id})
         return converters[key]
 
     while True:
@@ -407,9 +385,7 @@ def _pool_worker(task_queue, result_queue, worker_id):
             result_queue.put({**event, "index": _index, "worker": worker_id})
 
         try:
-            # ponytail: no fluxo docx o converter OCR e montado mesmo quando a
-            # rota e layout; custo de uma vez por worker, pool ja reusa
-            conv = get_converter(file_cfg.get("formula_enrichment"), file_cfg.get("ocr"))
+            conv = get_converter(file_cfg)
             if file_cfg.get("flow") == FLOW_DOCX:
                 from engines.to_docx import convert_to_docx
                 outcome = convert_to_docx(path, file_cfg["docx_target"], file_cfg,
@@ -580,22 +556,12 @@ def main(argv=None, stdout=None, stderr=None):
                              "carregados entre arquivos (elimina o cold-start "
                              "por arquivo). 0 volta ao subprocesso-por-arquivo "
                              "de sempre, maximo isolamento")
-    parser.add_argument("--formula", choices=["auto", "on", "off"], default="auto",
-                        help="enriquecimento de formula (LaTeX). 'auto' (default) "
-                             "so ativa por arquivo quando o texto sugere formula "
-                             "matematica; 'on'/'off' fixa pro lote inteiro")
     parser.add_argument("--resume", action="store_true",
                         help="pula arquivo cuja conversao ja deu certo nesta "
                              "pasta de destino e cuja fonte nao mudou desde "
                              "entao (log em .conversion_log.ndjson na raiz "
                              "do destino). Sem a flag, reconverte tudo, como "
                              "sempre -- mas o log e gravado do mesmo jeito")
-    parser.add_argument("--ocr", choices=["auto", "on", "off"], default="auto",
-                        help="OCR pra doc sem camada de texto (scan). 'auto' "
-                             "(default) so liga por arquivo quando o PDF nao "
-                             "tem texto nenhum -- ligar num PDF que ja tem "
-                             "texto destroi o documento. 'on'/'off' fixa pro "
-                             "lote inteiro")
     args = parser.parse_args(argv)
 
     paths = expand_inputs(args.inputs, flow=args.to)
@@ -607,9 +573,6 @@ def main(argv=None, stdout=None, stderr=None):
     overrides = {
         "device": args.device,
         "num_threads": args.threads,
-        "formula_enrichment": {"auto": FORMULA_AUTO, "on": True,
-                               "off": False}[args.formula],
-        "ocr": {"auto": OCR_AUTO, "on": True, "off": False}[args.ocr],
     }
 
     def stream_ndjson(event):

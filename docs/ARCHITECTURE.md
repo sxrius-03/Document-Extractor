@@ -47,7 +47,7 @@ main.py (Qt entry point)
                 └── to_docx.py      ← fluxo PDF/imagem -> DOCX (sem Qt)
                     ├── route_for()             ← layout ou ocr, por arquivo
                     ├── convert_layout()        ← pdf2docx (PDF com texto)
-                    ├── convert_with_docling()  ← OCR Docling, blocos de 20 paginas
+                    ├── convert_with_docling()  ← VLM Granite Docling V2, blocos de 20 paginas
                     ├── append_docling()        ← Docling -> estilos do Word
                     └── convert_to_docx()       ← grava em temporario, troca no fim
 ```
@@ -64,8 +64,8 @@ com `flow` (`md` ou `docx`) e levam o mesmo contrato de eventos aos dois.
 - **Fluxo PDF → DOCX** (`docx`): PDF ou imagem → `.docx` editável.
   - **Motor layout** (`pdf2docx`): PDF com texto em todas as páginas. Preserva
     posição e fonte.
-  - **Motor OCR** (Docling): imagem, ou PDF com alguma página sem texto. Monta o
-    `.docx` com `python-docx` a partir do `DoclingDocument`.
+  - **Motor VLM** (Granite Docling V2): imagem, ou PDF com alguma página sem texto. Monta o
+    `.docx` com `python-docx` a partir do documento do pipeline VLM.
 
 O motor é decidido por arquivo e sai no evento `engine` (`layout` ou `ocr`).
 A GUI mostra esse valor na coluna Motor.
@@ -130,7 +130,7 @@ CUDA status is probed in a **subprocess** (`_probe_cuda_subprocess`) with a 180-
 | `md_path` | string | Absolute path for Markdown output |
 | `docx_path` | string | Absolute path for DOCX output (fluxo `docx`); vazio falha por arquivo |
 | `img_path` | string | Absolute path for image output (defaults to `md_path/_imagens`) |
-| `num_threads` | integer | Docling pipeline thread count |
+| `num_threads` | integer | Motor VLM: threads do accelerator no device CPU |
 
 ---
 
@@ -157,6 +157,6 @@ CUDA status is probed in a **subprocess** (`_probe_cuda_subprocess`) with a 180-
 
 - **Subprocess CUDA probe** — prevents GPU driver hangs from freezing the Qt event loop
 - **Chunked PDF** — 20-page sliding window avoids `std::bad_alloc` on large scanned PDFs
-- **No crop OCR** — reading text off figure crops returned noise ("Jy", "fOr TG, 6)"); equations come from Docling's formula enrichment instead, as LaTeX
+- **No crop OCR**: reading text off figure crops returned noise ("Jy", "fOr TG, 6)"); equations come from the VLM as LaTeX inside DocLang
 - **Simulation mode** — app is functional without Docling installed
 - **Fusion style** — Qt Fusion theme applied at `QApplication` level for consistent cross-platform look

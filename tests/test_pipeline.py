@@ -97,11 +97,9 @@ class TestDocxFlowRunner(unittest.TestCase):
 
         self.runner._ensure_worker = lambda: None
         self.runner._task_queue = FakeTaskQueue()
-        self.runner.start(pdf, {"docx_target": "x.docx",
-                                "formula_enrichment": False}, flow="docx")
+        self.runner.start(pdf, {"docx_target": "x.docx"}, flow="docx")
         self.assertEqual(sent[0][3]["flow"], "docx")
         self.assertEqual(sent[0][3]["docx_target"], "x.docx")
-        self.assertIs(sent[0][3]["ocr"], True)
 
 
 if __name__ == "__main__":

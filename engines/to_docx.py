@@ -152,6 +152,58 @@ def _page_count(path):
         pdf.close()
 
 
+def _ensure_sane_dpi(src):
+    """Copia temporaria de imagem com dpi (200, 200) quando o dpi da origem
+    esta ausente ou abaixo de 72; origem sa ou falha de PIL devolvem `src`.
+
+    ponytail: assume 200 dpi quando a metadata falta ou e absurda; caminho
+    de upgrade e uma tabela de padroes por scanner se saida em escala errada
+    aparecer.
+    """
+    tmp = None
+    try:
+        from PIL import Image
+
+        def _sane(dpi):
+            try:
+                return len(dpi) == 2 and all(float(axis) >= 72 for axis in dpi)
+            except (TypeError, ValueError):
+                return False
+
+        with Image.open(src) as im:
+            if _sane(im.info.get("dpi")):
+                return src
+            frames = []
+            for index in range(getattr(im, "n_frames", 1)):
+                im.seek(index)
+                frames.append(im.copy())
+
+        suffix = os.path.splitext(src)[1].lower()
+        # WebP nao grava dpi pelo PIL (verificado): normaliza como PNG.
+        if suffix not in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
+            suffix = ".png"
+        handle, tmp = tempfile.mkstemp(prefix="de-dpi-", suffix=suffix)
+        os.close(handle)
+        if len(frames) > 1:
+            frames[0].save(tmp, save_all=True, append_images=frames[1:],
+                           dpi=(200, 200))
+        else:
+            frames[0].save(tmp, dpi=(200, 200))
+        with Image.open(tmp) as check:
+            if (not _sane(check.info.get("dpi"))
+                    or getattr(check, "n_frames", 1) != len(frames)):
+                os.remove(tmp)
+                return src
+        return tmp
+    except Exception:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return src
+
+
 def convert_with_docling(src, cfg, emit, converter=None):
     """OCR/layout Docling de PDF ou imagem -> docx.Document. Levanta em falha.
 
@@ -163,38 +215,58 @@ def convert_with_docling(src, cfg, emit, converter=None):
     from docling.document_converter import (
         DocumentConverter, ImageFormatOption, PdfFormatOption,
     )
+    from docling.pipeline.vlm_pipeline import VlmPipeline
 
     from config_schema import detect_kind
     from engines.parser import (
-        build_pipeline_options, get_hardware_status, silence_third_party_noise,
+        _warn_if_partial, build_vlm_options, get_hardware_status,
+        vlm_model_label,
     )
 
     cuda = get_hardware_status(use_cache=True)["cuda_available"]
     device = "cuda" if cuda and cfg.get("device", "auto") != "cpu" else "cpu"
-    opts = build_pipeline_options(dict(cfg, ocr=True), device)
     if converter is None:
+        opts = build_vlm_options(cfg, device)
+        emit(type="log", level="info",
+             message=f"Modelo VLM: {vlm_model_label(opts)}")
         converter = DocumentConverter(format_options={
-            InputFormat.PDF: PdfFormatOption(pipeline_options=opts),
-            InputFormat.IMAGE: ImageFormatOption(pipeline_options=opts),
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=VlmPipeline, pipeline_options=opts),
+            InputFormat.IMAGE: ImageFormatOption(
+                pipeline_cls=VlmPipeline, pipeline_options=opts),
         })
-    silence_third_party_noise()
+
+    eff_src = src
+    if detect_kind(src) == "image":
+        eff_src = _ensure_sane_dpi(src)
+        if eff_src != src:
+            emit(type="log", level="info",
+                 message="dpi ausente ou absurdo: normalizado para 200.")
 
     total = _page_count(src) if detect_kind(src) == "pdf" else 1
     if total > MAX_PAGES_WHOLE:
-        chunk = int(getattr(opts, "_extra_chunk_size", MAX_PAGES_WHOLE))
+        chunk = int(cfg.get("chunk_size", MAX_PAGES_WHOLE))
         blocks = [(s, min(s + chunk - 1, total)) for s in range(1, total + 1, chunk)]
     else:
         blocks = [(1, total)]
 
     word = docx.Document()
     last_page = None
-    for start, end in blocks:
-        kwargs = {} if len(blocks) == 1 else {"page_range": (start, end)}
-        result = converter.convert(src, **kwargs)
-        last_page = append_docling(word, result.document, emit, last_page=last_page)
-        emit(type="progress", current=end, total=total)
-        del result
-        gc.collect()
+    try:
+        for start, end in blocks:
+            kwargs = {} if len(blocks) == 1 else {"page_range": (start, end)}
+            result = converter.convert(eff_src, **kwargs)
+            _warn_if_partial(result, emit, [])
+            last_page = append_docling(word, result.document, emit, last_page=last_page)
+            emit(type="progress", current=end, total=total)
+            del result
+            gc.collect()
+    finally:
+        if eff_src != src:
+            try:
+                os.remove(eff_src)
+            except OSError:
+                pass
     return word
 
 

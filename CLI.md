@@ -57,9 +57,9 @@ python -m batch <entradas> [opções]
 | `--device auto\|cpu\|gpu` | força aceleração |
 | `--threads <n>` | threads de CPU do pipeline |
 | `--timeout <s>` | teto por arquivo; default `1800` |
-| `--formula auto\|on\|off` | LaTeX para fórmulas; default `auto` |
-| `--ocr auto\|on\|off` | OCR só se não houver camada de texto; default `auto` |
 | `--resume` | pula arquivos já convertidos e não modificados |
+
+Flags --formula/--ocr removidas: o pipeline VLM decodifica formulas e le scans por padrao.
 
 ## Códigos de saída
 

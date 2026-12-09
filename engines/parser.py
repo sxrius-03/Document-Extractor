@@ -10,6 +10,9 @@ import warnings
 # depois que a lib ja importou perde pra configuracao interna dela.
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
+# transformers 5.27 liga use_kernels por padrao: os kernels do hub
+# importam triton, que nao existe neste Windows, e o load do modelo morre
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 
 def silence_third_party_noise():
@@ -18,7 +21,7 @@ def silence_third_party_noise():
     mensagens nao apontam bug nosso.
 
     Chamada duas vezes de proposito -- aqui no import do modulo E de novo
-    logo antes de construir o `DocumentConverter` (`build_pipeline_options`
+    logo antes de construir o `DocumentConverter` (`build_vlm_options`
     e `batch._pool_worker.get_converter`): bibliotecas de ML costumam
     resetar o proprio nivel de log quando terminam de importar, o que
     apagaria uma configuracao feita so uma vez no topo do arquivo.
@@ -364,60 +367,85 @@ def _restore_negations_from_pdf(markdown, pdf_path, emit):
     return restore_negations(markdown, raw)
 
 
-def build_pipeline_options(config, resolved_device):
-    """Monta as opcoes do pipeline do Docling a partir do config.
+VLM_PRESETS = {
+    "cuda": "granite_docling_v2_2b",
+    "cpu": "granite_docling_v2_500m",
+}
+VLM_REPOS = {
+    "granite_docling_v2_2b": "ibm-granite/granite-docling-v2-2b",
+    "granite_docling_v2_500m": "ibm-granite/granite-docling-v2-500m",
+}
 
-    Separado de `parse_document` para ser testavel sem converter documento
-    nenhum: e aqui que uma opcao esquecida vira material de matematica sem
-    equacao ("<!-- formula-not-decoded -->" no lugar de cada formula).
 
-    Ponto unico antes de montar o `DocumentConverter`, chamado tanto pelo
-    caminho legado quanto pelo `_pool_worker` -- reaplica o silenciamento de
-    ruido do transformers/torch (`silence_third_party_noise`) porque o
-    import do proprio docling/transformers, que acontece so agora, pode
-    resetar o nivel de log configurado no topo do modulo.
+def vlm_model_label(opts):
+    """Repo id do modelo VLM resolvido: prova no log de qual modelo rodou."""
+    return opts.vlm_options.model_spec.default_repo_id
+
+
+def _warn_if_partial(result, emit, warnings_list):
+    """Pagina que estourou o limite de tokens sai parcial no pipeline VLM:
+    o documento volta, mas o fim da pagina pode faltar. Aviso com o status
+    real, nunca silencio."""
+    status = getattr(result, "status", None)
+    if status is not None and "partial" in str(status).lower():
+        message = f"Conversao parcial (status {status}): alguma pagina pode estar truncada."
+        warnings_list.append(message)
+        emit(type="log", level="warn", message=message)
+
+
+def build_vlm_options(config, resolved_device):
+    """Monta as opcoes do pipeline VLM (Granite Docling V2) a partir do config.
+
+    Preset explicito sempre: o default do SDK continua o granite_docling
+    258M (v1), e rodar o modelo errado em silencio e o erro que esta
+    funcao existe para impedir. Repo divergente levanta antes de qualquer
+    conversao. Tamanho segue o device resolvido; `vlm_model` no config
+    vence os dois.
     """
     silence_third_party_noise()
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.datamodel.accelerator_options import (
         AcceleratorDevice, AcceleratorOptions,
     )
+    from docling.datamodel.pipeline_options import (
+        VlmConvertOptions, VlmPipelineOptions,
+    )
+    from docling.datamodel.vlm_engine_options import (
+        TransformersVlmEngineOptions,
+    )
     from config_schema import DEFAULT_CONFIG as _SCHEMA
 
+    config = config or {}
+    preset = (config.get("vlm_model")
+              or VLM_PRESETS.get(resolved_device, "granite_docling_v2_500m"))
+    expected_repo = VLM_REPOS.get(preset)
+    if expected_repo is None:
+        raise ValueError(
+            f"Preset VLM {preset!r} nao e Granite Docling V2. Recusado: "
+            f"so granite_docling_v2_2b e granite_docling_v2_500m rodam aqui.")
+    vlm_options = VlmConvertOptions.from_preset(
+        preset, engine_options=TransformersVlmEngineOptions())
+    repo_id = vlm_options.model_spec.default_repo_id
+    if repo_id != expected_repo:
+        raise ValueError(
+            f"Preset VLM {preset!r} resolveu para {repo_id!r}, esperado "
+            f"{expected_repo!r}. Recusado: so Granite Docling V2 roda aqui.")
+    if preset == "granite_docling_v2_500m":
+        # roteador de densidade do proprio modelo: pagina densa vai pro
+        # caminho fino, pagina comum fica no grosso (mais rapido)
+        vlm_options.model_spec.extra_generation_config[
+            "extra_processor_kwargs"] = {"fine_route": "auto"}
     acc_device = (AcceleratorDevice.CUDA if resolved_device == "cuda"
                   else AcceleratorDevice.CPU)
-    opts = PdfPipelineOptions()
-    opts.accelerator_options = AcceleratorOptions(
-        device=acc_device,
-        num_threads=config.get("num_threads", _SCHEMA["num_threads"]))
-    # batch configurável via overrides: 1 é seguro (bad_alloc histórico), mas com
-    # 16 GB VRAM (RTX 5060 Ti) dá para testar 2-4 para elevar GPU de 33% → 60%.
-    opts.layout_batch_size = int(config.get("layout_batch_size", 1))
-    opts.table_batch_size = int(config.get("table_batch_size", 1))
-    opts.ocr_batch_size = int(config.get("ocr_batch_size", 1))
-    # chunk_size intra-arquivo: >20p já fatia sequencialmente (parser.py:533)
-    # 20→40 reduz launches do Converter em PDFs 500p
-    opts._extra_chunk_size = int(config.get("chunk_size", 20))
-    opts.do_table_structure = True
-    # MEDIDO: ligar OCR num PDF que ja tem camada de texto DESTROI o
-    # documento — o Handout 02 caiu de 154 linhas para 4, sem figura
-    # nenhuma, porque a passada de OCR substitui o texto que o PDF ja
-    # tinha. Por isso `ocr` fica False por padrao, e so quem chama decide
-    # ligar (batch.py so liga pra doc sem camada de texto nenhuma — testado
-    # em scan de verdade: conteudo de capitulo sai legivel, so sumario/
-    # indice sai como tabela mal-classificada pelo modelo de layout, sem
-    # flag conhecida que resolva isso).
-    opts.do_ocr = bool(config.get("ocr", False))
-    if opts.do_ocr:
-        from docling.datamodel.pipeline_options import EasyOcrOptions
-        # sem isto o default do Docling e RapidOCR com modelo chines, que
-        # arranca todo acento do PT-BR (medido: "Introdução" -> "Introducao")
-        opts.ocr_options = EasyOcrOptions()
-    opts.generate_picture_images = True
-    opts.images_scale = float(config.get("images_scale", 2.0))
-    opts.do_formula_enrichment = bool(
-        config.get("formula_enrichment", _SCHEMA["formula_enrichment"]))
-    return opts
+    return VlmPipelineOptions(
+        vlm_options=vlm_options,
+        accelerator_options=AcceleratorOptions(
+            device=acc_device,
+            num_threads=int(config.get("num_threads",
+                                       _SCHEMA["num_threads"]))),
+        generate_page_images=True,
+        generate_picture_images=True,
+        images_scale=float(config.get("images_scale", 2.0)),
+    )
 
 
 def parse_document(file_path, on_event=None, config_override=None,
@@ -526,10 +554,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         }
         
     try:
-        from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
         from docling.document_converter import DocumentConverter, PdfFormatOption
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.pipeline.vlm_pipeline import VlmPipeline
         
         # Shared utilities and sanitization
         from engines.utils import (
@@ -559,16 +586,15 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Compute portable relative Markdown link directory
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
-        pipeline_opts = build_pipeline_options(config, resolved_device)
-        if pipeline_opts.do_formula_enrichment:
-            emit(type="log", level="info",
-                 message="Enriquecimento de formula ativo (LaTeX). Na primeira "
-                         "vez o modelo e baixado, e a conversao fica mais lenta.")
-        
         if converter is None:
+            pipeline_opts = build_vlm_options(config, resolved_device)
+            emit(type="log", level="info",
+                 message=f"Modelo VLM: {vlm_model_label(pipeline_opts)}")
             converter = DocumentConverter(
                 format_options={
-                    InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_opts)
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_cls=VlmPipeline,
+                        pipeline_options=pipeline_opts)
                 }
             )
         # de novo, agora com docling/transformers ja importados de verdade:
@@ -595,7 +621,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             page_formulas = []
 
             if total_pages > 20:
-                chunk_size = getattr(pipeline_opts, "_extra_chunk_size", 20)
+                chunk_size = int(config.get("chunk_size", 20))
                 markdown_chunks = []
                 running_figure_index = 1
                 for start in range(1, total_pages + 1, chunk_size):
@@ -604,6 +630,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     emit(type="log", level="info",
                          message=f"Paginas {start}-{end} de {total_pages}")
                     chunk_res = converter.convert(file_path, page_range=(start, end))
+                    _warn_if_partial(chunk_res, emit, warnings_list)
                     doc_chunk = chunk_res.document
                     
                     # Extract crops & OCR for this chunk
@@ -629,6 +656,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                 extracted_markdown = "\n\n".join(markdown_chunks)
             else:
                 result = converter.convert(file_path)
+                _warn_if_partial(result, emit, warnings_list)
                 doc = result.document
                 
                 # Extract crops & OCR
@@ -659,17 +687,17 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         else:
             from docling_core.types.doc.document import ImageRefMode
             result = converter.convert(file_path)
+            _warn_if_partial(result, emit, warnings_list)
             extracted_markdown = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
             extracted_markdown = clean_markdown(extracted_markdown)
 
         if not (extracted_markdown or "").strip():
-            # PDF so de imagem com OCR desligado sai com zero caractere. Sem
-            # dizer isto, o .md vazio e o "Done" na fila passam por conversao
-            # bem sucedida.
+            # pagina em branco ou truncada no pipeline VLM sai com zero
+            # caractere. Sem dizer isto, o .md vazio e o "Done" na fila passam
+            # por conversao bem sucedida.
             warnings_list.append(
-                "A conversao nao produziu nenhum texto. Documento digitalizado "
-                "(paginas como imagem) nao tem camada de texto para extrair, e "
-                "este app nao faz OCR de pagina.")
+                "A conversao nao produziu nenhum texto: o modelo VLM nao "
+                "leu conteudo destas paginas.")
             emit(type="log", level="warn", message=warnings_list[-1])
 
         emit(type="progress", current=1, total=1)

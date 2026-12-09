@@ -606,8 +606,7 @@ class TestDocxFlow(unittest.TestCase):
 
         pdf = self._sample("a.pdf")
         target = os.path.join(self.out, "a.docx")
-        cfg = dict(load_config(), flow="docx", docx_target=target, ocr=True,
-                   formula_enrichment=False)
+        cfg = dict(load_config(), flow="docx", docx_target=target)
         tasks, results = queue_mod.Queue(), queue_mod.Queue()
         tasks.put((pdf, 1, self.out, cfg))
         tasks.put(None)
@@ -616,9 +615,10 @@ class TestDocxFlow(unittest.TestCase):
         # sys.modules ao sair, entao rodar sozinho ou na suite nao muda
         # (test_parser.py tambem troca docling por mocks em sys.modules)
         fake_docling = {"docling.datamodel.base_models": MagicMock(),
-                        "docling.document_converter": MagicMock()}
+                        "docling.document_converter": MagicMock(),
+                        "docling.pipeline.vlm_pipeline": MagicMock()}
         with patch.dict(sys.modules, fake_docling), \
-                patch("engines.parser.build_pipeline_options", return_value=MagicMock()), \
+                patch("engines.parser.build_vlm_options", return_value=MagicMock()), \
                 patch("engines.parser.get_hardware_status",
                       return_value={"cuda_available": False}):
             batch._pool_worker(tasks, results, 0)
@@ -630,6 +630,35 @@ class TestDocxFlow(unittest.TestCase):
         self.assertEqual(len(outcomes), 1)
         self.assertTrue(outcomes[0]["success"], outcomes[0].get("error"))
         self.assertTrue(os.path.isfile(target))
+
+    def test_pool_worker_resolves_device_per_file(self):
+        """device por arquivo manda no pool: cpu nao pode herdar o converter
+        CUDA (2B) de um vizinho, entao a chave do cache leva o device."""
+        import queue as queue_mod
+
+        built = []
+
+        def fake_build(cfg, device):
+            built.append(device)
+            opts = MagicMock()
+            opts.vlm_options.model_spec.default_repo_id = "repo-x"
+            return opts
+
+        tasks, results = queue_mod.Queue(), queue_mod.Queue()
+        tasks.put(("a.pdf", 1, self.out, {"device": "cpu", "flow": "md"}))
+        tasks.put(("b.pdf", 2, self.out, {"device": "auto", "flow": "md"}))
+        tasks.put(None)
+        fake_docling = {"docling.datamodel.base_models": MagicMock(),
+                        "docling.document_converter": MagicMock(),
+                        "docling.pipeline.vlm_pipeline": MagicMock()}
+        with patch.dict(sys.modules, fake_docling), \
+                patch("engines.parser.build_vlm_options", side_effect=fake_build), \
+                patch("engines.parser.get_hardware_status",
+                      return_value={"cuda_available": True}), \
+                patch("engines.parser.parse_document",
+                      return_value={"success": True, "text": "# t"}):
+            batch._pool_worker(tasks, results, 0)
+        self.assertEqual(built, ["cpu", "cuda"])
 
 
 class TestDocxCli(unittest.TestCase):

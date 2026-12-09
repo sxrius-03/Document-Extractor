@@ -1,246 +1,246 @@
 # Document Extractor — v2.0 Desktop Transition (Design Doc)
 
-**Criado:** 2026-08-27 (migrado do GSD `.planning/`)
-**Status:** Em execucao — Fases 3 e 4 entregues, 5 a 7 pendentes
+**Created:** 2026-08-27 (migrated from GSD `.planning/`)
+**Status:** In progress: Phases 3 and 4 delivered, 5 to 7 pending
 
-## O que e isto
+## What this is
 
-Utilitario **desktop local** de analise de layout e extracao OCR de documentos
-(PDF em primeiro lugar, tambem DOCX e PPTX), construido sobre o IBM Docling.
-Converte documentos em Markdown de alta fidelidade e recorta as figuras
-embutidas, usando CPU ou GPU da propria maquina.
+**Local desktop** utility for layout analysis and OCR extraction of documents
+(PDF first, also DOCX and PPTX), built on IBM Docling.
+It converts documents into high-fidelity Markdown and crops the embedded
+figures, using the machine's own CPU or GPU.
 
-> Historico: ate a Fase 3 isto era um app **web Flask** rodando em
-> `127.0.0.1:5000`. O Flask foi removido; a descricao "web-based" que sobrevivia
-> no `PROJECT.md` do GSD estava desatualizada e morreu com esta migracao.
+> History: until Phase 3 this was a **Flask web** app running on
+> `127.0.0.1:5000`. Flask was removed; the "web-based" description that survived
+> in the GSD `PROJECT.md` was outdated and died with this migration.
 
 ## Core Value
 
-Extrair estrutura Markdown fiel e figuras recortadas de documentos locais usando
-todo o poder computacional da maquina (CPU/GPU) **sem derrubar a aplicacao**.
+Extract faithful Markdown structure and cropped figures from local documents using
+the machine's full computing power (CPU/GPU) **without crashing the application**.
 
-## Contexto tecnico
+## Technical context
 
-- **Plataforma:** Windows-first. Paths nativos, encoding UTF-8/Unicode, janelas Qt.
+- **Platform:** Windows-first. Native paths, UTF-8/Unicode encoding, Qt windows.
 - **Stack:** Python 3.12, PyQt6 6.11, IBM Docling 2.95, PyTorch cu128, pytesseract + EasyOCR.
-- **Concorrencia em tres camadas:** thread principal Qt (GUI) + thread daemon de
-  monitoramento + `multiprocessing.Process` para os modelos pesados.
-- **Hardware:** os modelos de layout/tabela consomem muita VRAM. Isolamento
-  fora do processo nao e otimizacao, e requisito de sobrevivencia.
+- **Three-layer concurrency:** Qt main thread (GUI) + monitoring daemon
+  thread + `multiprocessing.Process` for the heavy models.
+- **Hardware:** the layout/table models consume a lot of VRAM. Out-of-process
+  isolation is not an optimization, it is a survival requirement.
 
-## Restricoes globais
+## Global constraints
 
-Valem para **todo** plano derivado desta spec:
+They apply to **every** plan derived from this spec:
 
-- Todo processamento pesado (Docling/PyTorch) roda em `multiprocessing.Process`
-  isolado. Nunca no processo da GUI.
-- Nunca chamar `join()` nem `queue.get(block=True)` na thread da GUI.
-- Nenhum objeto Qt atravessa a fronteira do `multiprocessing` — nao e picklavel.
-- Sem `pywin32` para dialogo/execucao/path: usar API nativa do Qt.
-- Entry point unico: `python main.py`.
-- Path resolution suporta binario congelado (`sys.frozen`), para PyInstaller.
-- Codigo em PEP 8, `snake_case`; documentos de planejamento em pt-BR.
-- Datas em `dd-mm-yyyy` e moeda BRL com virgula decimal na UI.
+- All heavy processing (Docling/PyTorch) runs in an isolated
+  `multiprocessing.Process`. Never in the GUI process.
+- Never call `join()` or `queue.get(block=True)` on the GUI thread.
+- No Qt object crosses the `multiprocessing` boundary: it is not picklable.
+- No `pywin32` for dialog/execution/path: use the native Qt API.
+- Single entry point: `python main.py`.
+- Path resolution supports a frozen binary (`sys.frozen`), for PyInstaller.
+- Code in PEP 8, `snake_case`; planning documents in English.
+- Dates in `dd-mm-yyyy` and BRL currency with a decimal comma in the UI.
 
-## Arquitetura alvo
+## Target architecture
 
 ```
-main.py                 janela, QSplitter, composicao dos paineis
-settings_panel.py       painel esquerdo: Paths / Processing / OCR + auto-save
+main.py                 window, QSplitter, panel composition
+settings_panel.py       left panel: Paths / Processing / OCR + auto-save
 engines/parser.py       parse_document, parser_worker, load/save_config
-engines/utils.py        recorte de figuras + OCR compartilhado com a CLI
-engines/extract_*.py    extratores por formato (pdf, docx, pptx)
+engines/utils.py        figure cropping + OCR shared with the CLI
+engines/extract_*.py    per-format extractors (pdf, docx, pptx)
 ```
 
-Layout: `QSplitter` horizontal 40/60. Esquerda = configuracao + fila de
-arquivos. Direita = progresso + console de logs.
+Layout: horizontal `QSplitter` 40/60. Left = configuration + file
+queue. Right = progress + log console.
 
-## Requisitos
+## Requirements
 
-IDs preservados do rastreio GSD — a coluna "Plano" substitui a antiga "Fase".
+IDs preserved from GSD tracking: the "Plan" column replaces the old "Phase".
 
-### Entregues
+### Delivered
 
-| ID | Requisito | Plano |
+| ID | Requirement | Plan |
 |----|-----------|-------|
-| CORE-09 | Remover Flask/rotas/templates/estaticos; entry point desktop unico | `2026-07-04-web-cleanup-pyqt6-base-setup` |
-| GUI-01 | Split-pane `QSplitter` (esq. config+fila / dir. progresso+logs) | `2026-08-27-split-pane-ui-settings-panel` |
-| GUI-03 | Selecao de pasta por `QFileDialog.getExistingDirectory` na thread principal | `2026-08-27-split-pane-ui-settings-panel` |
-| GUI-04 | Painel expoe device (CPU/GPU/Auto), threads e OCR (toggle, exe, idioma) | `2026-08-27-split-pane-ui-settings-panel` |
+| CORE-09 | Remove Flask/routes/templates/static; single desktop entry point | `2026-07-04-web-cleanup-pyqt6-base-setup` |
+| GUI-01 | Split-pane `QSplitter` (left config+queue / right progress+logs) | `2026-08-27-split-pane-ui-settings-panel` |
+| GUI-03 | Folder selection via `QFileDialog.getExistingDirectory` on the main thread | `2026-08-27-split-pane-ui-settings-panel` |
+| GUI-04 | Panel exposes device (CPU/GPU/Auto), threads and OCR (toggle, exe, language) | `2026-08-27-split-pane-ui-settings-panel` |
 
-Requisitos de v1 (CONF-01..03, IMG-01..04, TEST-01..03, CORE-01..08) foram
-entregues no milestone v1.0 e estao fechados. CORE-01 (servidor Flask) foi
-**invalidado** pelo CORE-09.
+v1 requirements (CONF-01..03, IMG-01..04, TEST-01..03, CORE-01..08) were
+delivered in milestone v1.0 and are closed. CORE-01 (Flask server) was
+**invalidated** by CORE-09.
 
-### Pendentes
+### Pending
 
-| ID | Requisito | Plano |
+| ID | Requirement | Plan |
 |----|-----------|-------|
-| GUI-02 | Fila em `QTableWidget` com drag-and-drop de `.pdf`/`.docx`/`.pptx` | `2026-08-27-drag-drop-queue-and-pipeline` |
-| CORE-10 | Extracao em `multiprocessing.Process` monitorado por polling nao-bloqueante | `2026-08-27-drag-drop-queue-and-pipeline` |
-| GUI-05 | Log em tempo real num `QPlainTextEdit` read-only, colorido por nivel, com scroll-lock | `2026-08-27-drag-drop-queue-and-pipeline` |
-| DES-01 | QSS coeso guiado pelo design system `impeccable` | `2026-08-27-design-system-and-styling` |
-| TEST-04 | Cobertura automatizada da GUI PyQt6 (dialogos, drag-and-drop, monitor) | distribuido — ver "Decisao: TDD dissolve a fase de testes" |
+| GUI-02 | Queue in `QTableWidget` with drag-and-drop of `.pdf`/`.docx`/`.pptx` | `2026-08-27-drag-drop-queue-and-pipeline` |
+| CORE-10 | Extraction in `multiprocessing.Process` monitored by non-blocking polling | `2026-08-27-drag-drop-queue-and-pipeline` |
+| GUI-05 | Real-time log in a read-only `QPlainTextEdit`, colored by level, with scroll-lock | `2026-08-27-drag-drop-queue-and-pipeline` |
+| DES-01 | Cohesive QSS guided by the `impeccable` design system | `2026-08-27-design-system-and-styling` |
+| TEST-04 | Automated coverage of the PyQt6 GUI (dialogs, drag-and-drop, monitor) | distributed: see "Decision: TDD dissolves the testing phase" |
 
-### Fora de escopo
+### Out of scope
 
-| Item | Motivo |
+| Item | Reason |
 |------|--------|
-| Preview de Markdown/imagem na UI | Evita dependencia de WebEngine; mantem o app leve |
-| Digitar path em campo de texto | Escolha explicita do usuario: so seletor nativo |
-| Armazenamento em nuvem | Utilitario local, focado em privacidade |
-| Banco de dados de tarefas | Dicionario em memoria basta para execucao local |
-| Servidor Flask / rotas web | Substituido pelo app PyQt6 |
-| Wrappers Tkinter topmost | Substituidos por `QFileDialog`, nativo e seguro na thread principal |
+| Markdown/image preview in the UI | Avoids a WebEngine dependency; keeps the app light |
+| Typing a path into a text field | Explicit user choice: native selector only |
+| Cloud storage | Local utility, privacy-focused |
+| Task database | An in-memory dictionary is enough for local execution |
+| Flask server / web routes | Replaced by the PyQt6 app |
+| Tkinter topmost wrappers | Replaced by `QFileDialog`, native and safe on the main thread |
 
-## Decisoes de design
+## Design decisions
 
-### D-1: `QSplitter` 40/60 com semeadura explicita de tamanho
+### D-1: `QSplitter` 40/60 with explicit size seeding
 
-`setStretchFactor` sozinho **nao** produz a razao inicial — ele rege apenas a
-redistribuicao em resize; o primeiro layout vem do `sizeHint` dos paineis
-(medido: 54/46). A razao e semeada com `setSizes([w*0.4, w*0.6])` depois dos
-stretch factors. Ambos os paineis sao `setCollapsible(False)`.
+`setStretchFactor` alone does **not** produce the initial ratio: it governs only
+redistribution on resize; the first layout comes from the panels' `sizeHint`
+(measured: 54/46). The ratio is seeded with `setSizes([w*0.4, w*0.6])` after the
+stretch factors. Both panels are `setCollapsible(False)`.
 
-### D-2: Auto-save de configuracao, sem botao Salvar
+### D-2: Configuration auto-save, no Save button
 
-Todo sinal de mudanca alimenta um unico slot `_save_config()` que grava o
-schema completo de 7 chaves. As conexoes acontecem **depois** da hidratacao
-inicial dos widgets, senao o startup reescreveria o `config.json` sozinho.
+Every change signal feeds a single `_save_config()` slot that writes the
+full 7-key schema. Connections happen **after** the initial widget
+hydration, otherwise startup would rewrite `config.json` by itself.
 
-### D-3: Validacao de pasta gravavel por escrita real, tentativa unica
+### D-3: Writable-folder validation by real write, single attempt
 
-`os.access(path, os.W_OK)` devolve `True` no Windows para diretorios cuja ACL
-nega escrita. E `tempfile.TemporaryFile(dir=path)` e pior: interpreta o
-`PermissionError` como colisao de nome e repete ate `TMP_MAX` (~10 mil vezes) —
-medido travando >30s em `C:\Windows\System32\config`, o que congelaria a GUI.
-A checagem e um `os.open(probe, O_CREAT|O_EXCL|O_WRONLY)` unico.
+`os.access(path, os.W_OK)` returns `True` on Windows for directories whose ACL
+denies writing. And `tempfile.TemporaryFile(dir=path)` is worse: it reads the
+`PermissionError` as a name collision and retries up to `TMP_MAX` (~10 thousand times),
+measured hanging >30s on `C:\Windows\System32\config`, which would freeze the GUI.
+The check is a single `os.open(probe, O_CREAT|O_EXCL|O_WRONLY)`.
 
-### D-4: O protocolo da fila do worker precisa mudar para GUI-05
+### D-4: The worker queue protocol must change for GUI-05
 
-**Estado atual:** `parser_worker(file_path, queue)` chama `parse_document` e
-poe **um unico dict de resultado** na fila, no fim. Nao existe streaming de
-progresso nem de log.
+**Current state:** `parser_worker(file_path, queue)` calls `parse_document` and
+puts **a single result dict** on the queue, at the end. There is no progress or
+log streaming.
 
-**Consequencia:** GUI-05 ("logs em tempo real") nao e so plugar um widget — o
-worker precisa emitir mensagens tagueadas ao longo da execucao:
+**Consequence:** GUI-05 ("real-time logs") is not just plugging in a widget: the
+worker must emit tagged messages throughout execution:
 
 ```python
 {"type": "log",      "level": "info|warn|error", "message": str}
 {"type": "progress", "current": int, "total": int}
-{"type": "result",   "success": bool, ...}   # o dict que ja existe hoje
+{"type": "result",   "success": bool, ...}   # the dict that already exists today
 ```
 
-O consumidor le com `queue.get_nowait()` num `QTimer` e trata `Empty` como
-"nada novo", nunca como erro. `{"type": "result"}` e o unico terminador.
+The consumer reads with `queue.get_nowait()` in a `QTimer` and treats `Empty` as
+"nothing new", never as an error. `{"type": "result"}` is the only terminator.
 
-### D-5: Polling por `QTimer`, nao `QThread` bloqueante
+### D-5: Polling with `QTimer`, not a blocking `QThread`
 
-O ROADMAP GSD dizia "QThread polling loop". Um `QTimer` de ~100ms na thread da
-GUI lendo `queue.get_nowait()` entrega o mesmo resultado sem thread nenhuma,
-sem risco de tocar widget fora da thread principal e sem `join()` bloqueante.
-Menos codigo, mesma garantia. `CORE-10` continua satisfeito: a exigencia real
-e "processo isolado + GUI responsiva", nao "obrigatoriamente um QThread".
+The GSD ROADMAP said "QThread polling loop". A ~100ms `QTimer` on the GUI
+thread reading `queue.get_nowait()` delivers the same result with no thread at all,
+no risk of touching a widget outside the main thread and no blocking `join()`.
+Less code, same guarantee. `CORE-10` stays satisfied: the real requirement
+is "isolated process + responsive GUI", not "a QThread, necessarily".
 
-### D-6: TDD dissolve a fase de testes
+### D-6: TDD dissolves the testing phase
 
-O GSD tinha uma **Fase 7: Testing & Validation** separada, no fim da fila. No
-modelo superpowers cada task ja comeca pelo teste que falha, entao uma fase de
-testes no fim ou e redundante ou e a confissao de que as anteriores nao
-testaram. `TEST-04` passa a ser cumprido dentro dos planos que criam o codigo.
+GSD had a separate **Phase 7: Testing & Validation** at the end of the queue. In
+the superpowers model each task already starts with the failing test, so a testing
+phase at the end is either redundant or a confession that the previous ones did not
+test. `TEST-04` is now fulfilled inside the plans that create the code.
 
-Sobra um resto legitimo que **nao** cabe numa task individual: verificacao
-end-to-end do fluxo completo (arrastar N arquivos, processar, conferir os
-`.md` e as figuras em disco) e o arnes headless (`QT_QPA_PLATFORM=offscreen`).
-Isso vive no plano `2026-08-27-e2e-and-headless-harness`.
+A legitimate remainder is left that does **not** fit in an individual task: end-to-end
+verification of the full flow (drag N files, process, check the
+`.md` and the figures on disk) and the headless harness (`QT_QPA_PLATFORM=offscreen`).
+That lives in the plan `2026-08-27-e2e-and-headless-harness`.
 
-**Divida conhecida:** o `SettingsPanel` (Fase 4) foi verificado por script
-manual, sem teste automatizado. O plano de e2e/arnes tem a task que fecha isso.
+**Known debt:** `SettingsPanel` (Phase 4) was verified by a manual
+script, with no automated test. The e2e/harness plan has the task that closes this.
 
-## Historico de fases (GSD) → planos
+## Phase history (GSD) → plans
 
-| Fase GSD | Plano superpowers | Status |
+| GSD Phase | superpowers Plan | Status |
 |----------|-------------------|--------|
-| 1. Config Path Selector & Testing Setup | — (v1.0, pre-migracao) | Completa 28-05-2026 |
-| 2. Unified Image/Figure Cropping & OCR | — (v1.0, pre-migracao) | Completa 28-05-2026 |
-| 3. Web Cleanup & PyQt6 Base Setup | `2026-07-04-web-cleanup-pyqt6-base-setup` | Completa 04-07-2026 |
-| 4. Split-Pane UI & Settings Panel | `2026-08-27-split-pane-ui-settings-panel` | Completa 27-08-2026 |
-| 5. Drag-and-Drop Queue & Pipeline | `2026-08-27-drag-drop-queue-and-pipeline` | Pendente |
-| 6. Design System & Styling | `2026-08-27-design-system-and-styling` | Pendente |
-| 7. Testing & Validation | `2026-08-27-e2e-and-headless-harness` (reduzido, ver D-6) | Pendente |
+| 1. Config Path Selector & Testing Setup | — (v1.0, pre-migration) | Complete 28-05-2026 |
+| 2. Unified Image/Figure Cropping & OCR | — (v1.0, pre-migration) | Complete 28-05-2026 |
+| 3. Web Cleanup & PyQt6 Base Setup | `2026-07-04-web-cleanup-pyqt6-base-setup` | Complete 04-07-2026 |
+| 4. Split-Pane UI & Settings Panel | `2026-08-27-split-pane-ui-settings-panel` | Complete 27-08-2026 |
+| 5. Drag-and-Drop Queue & Pipeline | `2026-08-27-drag-drop-queue-and-pipeline` | Pending |
+| 6. Design System & Styling | `2026-08-27-design-system-and-styling` | Pending |
+| 7. Testing & Validation | `2026-08-27-e2e-and-headless-harness` (reduced, see D-6) | Pending |
 
-## Armadilhas conhecidas
+## Known pitfalls
 
-Levantadas na pesquisa de 03-07-2026 e confirmadas em execucao:
+Raised in the 03-07-2026 research and confirmed in execution:
 
-1. **Travar o event loop do Qt.** Qualquer chamada >50ms na thread da GUI
-   starva o loop e o Windows marca a janela como "(Nao respondendo)". Sintoma
-   traicoeiro: o terminal mostra progresso, a barra da GUI fica parada ate o fim.
-2. **Fragilidade do `pywin32` em empacotamento.** `ImportError: DLL load failed`
-   ao rodar fora da IDE. Evitado usando so API nativa do Qt.
-3. **Falha de pickle no `multiprocessing`.** `TypeError: cannot pickle
-   'PyQt6.QtCore.QObject'`. Cruzar a fronteira apenas com tipos primitivos.
-4. **OOM/`std::bad_alloc` em PDFs grandes.** Mitigado por parsing em chunks de
-   20 paginas com GC e limpeza do cache CUDA entre chunks.
-5. **Retry silencioso do `tempfile` no Windows.** Ver D-3.
+1. **Freezing the Qt event loop.** Any call >50ms on the GUI thread
+   starves the loop and Windows marks the window as "(Not responding)". Treacherous
+   symptom: the terminal shows progress, the GUI bar stays frozen until the end.
+2. **`pywin32` fragility in packaging.** `ImportError: DLL load failed`
+   when running outside the IDE. Avoided by using only the native Qt API.
+3. **Pickle failure in `multiprocessing`.** `TypeError: cannot pickle
+   'PyQt6.QtCore.QObject'`. Cross the boundary only with primitive types.
+4. **OOM/`std::bad_alloc` on large PDFs.** Mitigated by parsing in chunks of
+   20 pages with GC and CUDA cache clearing between chunks.
+5. **Silent `tempfile` retry on Windows.** See D-3.
 
-## Referencias
+## References
 
 - `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/DEVELOPMENT.md`,
-  `docs/GETTING-STARTED.md`, `docs/TESTING.md` — documentacao do usuario/dev.
-- `docs/superpowers/history/` — CONTEXT, SUMMARY e logs de discussao das fases
-  3 e 4, preservados na migracao do GSD.
+  `docs/GETTING-STARTED.md`, `docs/TESTING.md`: user/dev documentation.
+- `docs/superpowers/history/`: CONTEXT, SUMMARY and discussion logs of phases
+  3 and 4, preserved in the GSD migration.
 
 
 ---
 
-## Samsung Notes (.sdocx / .spd) — requisitos confirmados 27-08-2026
+## Samsung Notes (.sdocx / .spd): requirements confirmed 27-08-2026
 
-Investigado por subagente; formato confirmado por registro do Windows,
-manifesto do app instalado e magic bytes.
+Investigated by a subagent; format confirmed by Windows registry,
+the installed app manifest and magic bytes.
 
-**`.sdocx` e um container ZIP** (`PK`) com:
+**`.sdocx` is a ZIP container** (`PK`) with:
 
 ```
-note.note              metadados
-pageIdInfo.dat         UUIDs de pagina
-<uuid>.page            camadas, objetos e tracos por pagina
-media/N@pdf_*.pdf      o PDF ORIGINAL, intacto
-media/N@files_*.jpg    imagens inseridas
+note.note              metadata
+pageIdInfo.dat         page UUIDs
+<uuid>.page            layers, objects and strokes per page
+media/N@pdf_*.pdf      the ORIGINAL PDF, intact
+media/N@files_*.jpg    inserted images
 ```
 
-**`.spd`** e a versao editavel de PDF do Samsung Notes (confirmado pelo
-Eduardo). O `.spdf` que aparecia no pedido original nao existe: nao ha nenhum
-na maquina e o manifesto do app registra `.spd`.
+**`.spd`** is Samsung Notes' editable PDF version (confirmed by
+Eduardo). The `.spdf` that appeared in the original request does not exist: there is none
+on the machine and the app manifest registers `.spd`.
 
-### Regras de conversao
+### Conversion rules
 
-1. **PDF embutido e o caminho principal.** Presente em 49 de 100 notas reais.
-   Entregar ao pipeline Docling que ja existe da texto, tabelas e recorte de
-   figuras sem parser novo.
-2. **Caixas de texto digitadas sao mantidas.** Ficam no `.page` como UTF-16LE
-   com prefixo int32 de contagem de caracteres.
-3. **Traco de lapis nao e convertido, mas nao some.** No lugar dele, na
-   **posicao onde aparece**, o Markdown recebe o marcador `<parte desenhada>`.
-   Decisao do Eduardo: ele precisa saber que havia algo ali.
-4. Manuscrito nunca passa por OCR.
+1. **Embedded PDF is the main path.** Present in 49 of 100 real notes.
+   Hand it to the existing Docling pipeline that already yields text, tables and
+   figure cropping without a new parser.
+2. **Typed text boxes are kept.** They live in `.page` as UTF-16LE
+   with an int32 character-count prefix.
+3. **Pencil strokes are not converted, but they do not vanish.** In their place, at
+   the **position where they appear**, the Markdown receives the marker `<parte desenhada>`.
+   Eduardo's decision: he needs to know there was something there.
+4. Handwriting never goes through OCR.
 
-### Pendencias
+### Open items
 
-- ~~`parse_document` precisa de `output_base`~~ **feito 27-08-2026**:
-  `parse_document(..., output_base=None)` + `_resolve_md_dir()` em
-  `engines/parser.py`. `md_path` do config continua vencendo; `output_base` e
-  fallback e so a recursao no PDF embutido o usa. Verificado ponta a ponta:
-  `python -m batch cs.sdocx --out X` deixou as figuras em `X/imagens/`.
-- Ha 474 notas reais (2,5 GB) ja descompactadas em
-  `...\SamsungNotes_wyx1vj98g3asy\LocalState\wdoc\<uuid>\`, com o mesmo
-  layout de entradas do ZIP. Corpus de teste pronto e provavelmente um caminho
-  de conversao em lote mais rapido que exportar nota a nota.
-- ~~Prototipo em `scratchpad/extract_sdocx.py`~~ **substituido 27-08-2026**
-  por `engines/samsung_notes.py` (guardas de zip slip, zip bomb e assinatura
-  ausente mantidas e vistas disparando) + `tests/test_samsung_notes.py`.
-  A posicao do `<parte desenhada>` e a do OBJETO dentro do `.page`: cada objeto
-  comeca por um UUID ASCII, e a ordem das paginas vem do `pageIdInfo.dat`, nao
-  do nome do arquivo no ZIP. Tracos seguidos colapsam num marcador so.
-- Nenhum `.spd` real foi exercitado: nao ha nenhum na maquina. O leitor trata
-  o `.spd` pelo mesmo container ZIP e falha fechado, com mensagem, se nao for.
+- ~~`parse_document` needs `output_base`~~ **done 27-08-2026**:
+  `parse_document(..., output_base=None)` + `_resolve_md_dir()` in
+  `engines/parser.py`. The config `md_path` still wins; `output_base` is a
+  fallback and only the recursion into the embedded PDF uses it. Verified end to end:
+  `python -m batch cs.sdocx --out X` left the figures in `X/imagens/`.
+- There are 474 real notes (2.5 GB) already unpacked in
+  `...\SamsungNotes_wyx1vj98g3asy\LocalState\wdoc\<uuid>\`, with the same
+  ZIP entry layout. A ready test corpus is probably a faster
+  batch conversion path than exporting note by note.
+- ~~Prototype in `scratchpad/extract_sdocx.py`~~ **replaced 27-08-2026**
+  by `engines/samsung_notes.py` (zip slip, zip bomb and missing signature
+  guards kept and seen firing) + `tests/test_samsung_notes.py`.
+  The position of `<parte desenhada>` is that of the OBJECT inside the `.page`: each object
+  starts with an ASCII UUID, and page order comes from `pageIdInfo.dat`, not
+  from the file name in the ZIP. Consecutive strokes collapse into a single marker.
+- No real `.spd` was exercised: there is none on the machine. The reader treats
+  `.spd` as the same ZIP container and fails closed, with a message, if it is not.

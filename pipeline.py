@@ -6,7 +6,7 @@ from multiprocessing import Process, Queue
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-from batch import _pool_worker, _resolve_formula_flag, _resolve_ocr_flag
+from batch import _pool_worker
 from config_schema import FLOW_DOCX, FLOW_MD, flow_accepts
 
 POLL_INTERVAL_MS = 100
@@ -83,13 +83,7 @@ class ExtractionRunner(QObject):
             return
         self._ensure_worker()
         cfg = config_override or {}
-        # o pool decide o converter pela combinacao (formula, ocr) resolvida
-        # -- "auto" cru chegaria como string truthy e ligaria os dois sempre.
-        # docx usa sempre o converter OCR do Docling (mesma regra do lote).
-        file_cfg = dict(cfg, flow=flow,
-                        formula_enrichment=_resolve_formula_flag(cfg, file_path),
-                        ocr=True if flow == FLOW_DOCX
-                        else _resolve_ocr_flag(cfg, file_path))
+        file_cfg = dict(cfg, flow=flow)
         self._next_index += 1
         self._busy = True
         self._task_queue.put((file_path, self._next_index, None, file_cfg))
