@@ -13,11 +13,11 @@ colorama==0.4.6
 colorlog==6.10.1
 defusedxml==0.7.1
 dill==0.4.1
-docling==2.95.0
-docling-core==2.77.0
-docling-ibm-models==3.13.2
-docling-parse==5.11.0
-docling-slim==2.95.0
+docling==2.157.0
+docling-core==2.110.0
+docling-ibm-models==4.0.5
+docling-parse==7.29.0
+docling-slim==2.157.0
 et_xmlfile==2.0.0
 Faker==40.19.1
 filelock==3.29.0
@@ -91,7 +91,7 @@ torch==2.11.0+cu128
 torchaudio==2.11.0+cu128
 torchvision==0.26.0+cu128
 tqdm==4.67.3
-transformers==5.9.0
+transformers==5.27.0
 tree-sitter==0.25.2
 tree-sitter-c==0.24.2
 tree-sitter-javascript==0.25.0
