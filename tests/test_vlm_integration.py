@@ -33,6 +33,7 @@ class TestVlmMarkdownIntegration(unittest.TestCase):
         self.assertTrue(result["success"], result.get("error"))
         self.assertIn("present perfect", result["text"].lower())
         self.assertIn("choose the correct", result["text"].lower())
+        self.assertNotIn("<!-- image -->", result["text"])
 
     def test_pictures_carry_images_when_present(self):
         # probe 1 do spec: figura do DoclingDocument precisa de pil_image
