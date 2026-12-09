@@ -345,13 +345,15 @@ def _pool_worker(task_queue, result_queue, worker_id):
     )
 
     hw = get_hardware_status(use_cache=True)
-    resolved_device = "cuda" if hw["cuda_available"] else "cpu"
+    hw_cuda_available = hw["cuda_available"]
 
     converters = {}
 
     def get_converter(file_cfg):
-        opts = build_vlm_options(file_cfg, resolved_device)
-        key = vlm_model_label(opts)
+        device = "cuda" if (hw_cuda_available
+                            and file_cfg.get("device", "auto") != "cpu") else "cpu"
+        opts = build_vlm_options(file_cfg, device)
+        key = (vlm_model_label(opts), device)
         if key not in converters:
             converters[key] = DocumentConverter(
                 format_options={
@@ -365,7 +367,7 @@ def _pool_worker(task_queue, result_queue, worker_id):
             from engines.parser import silence_third_party_noise
             silence_third_party_noise()
             result_queue.put({"type": "log", "level": "info",
-                              "message": f"Modelo VLM: {key}",
+                              "message": f"Modelo VLM: {key[0]} ({device})",
                               "worker": worker_id})
         return converters[key]
 
