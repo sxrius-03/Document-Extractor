@@ -379,6 +379,17 @@ def vlm_model_label(opts):
     return opts.vlm_options.model_spec.default_repo_id
 
 
+def _warn_if_partial(result, emit, warnings_list):
+    """Pagina que estourou o limite de tokens sai parcial no pipeline VLM:
+    o documento volta, mas o fim da pagina pode faltar. Aviso com o status
+    real, nunca silencio."""
+    status = getattr(result, "status", None)
+    if status is not None and "partial" in str(status).lower():
+        message = f"Conversao parcial (status {status}): alguma pagina pode estar truncada."
+        warnings_list.append(message)
+        emit(type="log", level="warn", message=message)
+
+
 def build_vlm_options(config, resolved_device):
     """Monta as opcoes do pipeline VLM (Granite Docling V2) a partir do config.
 
@@ -538,10 +549,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         }
         
     try:
-        from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
         from docling.document_converter import DocumentConverter, PdfFormatOption
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.pipeline.vlm_pipeline import VlmPipeline
         
         # Shared utilities and sanitization
         from engines.utils import (
@@ -571,16 +581,15 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Compute portable relative Markdown link directory
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
-        pipeline_opts = build_pipeline_options(config, resolved_device)
-        if pipeline_opts.do_formula_enrichment:
-            emit(type="log", level="info",
-                 message="Enriquecimento de formula ativo (LaTeX). Na primeira "
-                         "vez o modelo e baixado, e a conversao fica mais lenta.")
-        
+        pipeline_opts = build_vlm_options(config, resolved_device)
+        emit(type="log", level="info",
+             message=f"Modelo VLM: {vlm_model_label(pipeline_opts)}")
         if converter is None:
             converter = DocumentConverter(
                 format_options={
-                    InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_opts)
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_cls=VlmPipeline,
+                        pipeline_options=pipeline_opts)
                 }
             )
         # de novo, agora com docling/transformers ja importados de verdade:
@@ -607,7 +616,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             page_formulas = []
 
             if total_pages > 20:
-                chunk_size = getattr(pipeline_opts, "_extra_chunk_size", 20)
+                chunk_size = int(config.get("chunk_size", 20))
                 markdown_chunks = []
                 running_figure_index = 1
                 for start in range(1, total_pages + 1, chunk_size):
@@ -616,6 +625,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                     emit(type="log", level="info",
                          message=f"Paginas {start}-{end} de {total_pages}")
                     chunk_res = converter.convert(file_path, page_range=(start, end))
+                    _warn_if_partial(chunk_res, emit, warnings_list)
                     doc_chunk = chunk_res.document
                     
                     # Extract crops & OCR for this chunk
@@ -641,6 +651,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
                 extracted_markdown = "\n\n".join(markdown_chunks)
             else:
                 result = converter.convert(file_path)
+                _warn_if_partial(result, emit, warnings_list)
                 doc = result.document
                 
                 # Extract crops & OCR
@@ -679,9 +690,8 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             # dizer isto, o .md vazio e o "Done" na fila passam por conversao
             # bem sucedida.
             warnings_list.append(
-                "A conversao nao produziu nenhum texto. Documento digitalizado "
-                "(paginas como imagem) nao tem camada de texto para extrair, e "
-                "este app nao faz OCR de pagina.")
+                "A conversao nao produziu nenhum texto: o modelo VLM nao "
+                "leu conteudo destas paginas.")
             emit(type="log", level="warn", message=warnings_list[-1])
 
         emit(type="progress", current=1, total=1)

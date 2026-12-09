@@ -15,23 +15,36 @@ class MockAcceleratorOptions:
         self.device = device
         self.num_threads = num_threads
 
-class MockPdfPipelineOptions:
-    def __init__(self):
-        self.accelerator_options = None
-        self.layout_batch_size = 1
-        self.table_batch_size = 1
-        self.ocr_batch_size = 1
-        self.do_table_structure = True
-        self.do_ocr = False
-        self.generate_picture_images = True
-        self.images_scale = 2.0
+class MockVlmConvertOptions:
+    REPOS = {
+        "granite_docling_v2_2b": "ibm-granite/granite-docling-v2-2b",
+        "granite_docling_v2_500m": "ibm-granite/granite-docling-v2-500m",
+    }
+
+    @classmethod
+    def from_preset(cls, preset, engine_options=None):
+        inst = cls()
+        inst.model_spec = type("Spec", (), {
+            "default_repo_id": cls.REPOS[preset],
+            "extra_generation_config": {},
+        })()
+        return inst
+
+
+class MockVlmPipelineOptions:
+    def __init__(self, vlm_options=None, accelerator_options=None,
+                 generate_page_images=False):
+        self.vlm_options = vlm_options
+        self.accelerator_options = accelerator_options
+        self.generate_page_images = generate_page_images
 
 class MockInputFormat:
     PDF = "pdf"
 
 class MockPdfFormatOption:
-    def __init__(self, pipeline_options=None):
+    def __init__(self, pipeline_options=None, pipeline_cls=None):
         self.pipeline_options = pipeline_options
+        self.pipeline_cls = pipeline_cls
 
 sys.modules['docling'] = MagicMock()
 sys.modules['docling.datamodel'] = MagicMock()
@@ -39,11 +52,17 @@ sys.modules['docling.datamodel.accelerator_options'] = MagicMock()
 sys.modules['docling.datamodel.accelerator_options'].AcceleratorDevice = MockAcceleratorDevice
 sys.modules['docling.datamodel.accelerator_options'].AcceleratorOptions = MockAcceleratorOptions
 sys.modules['docling.datamodel.pipeline_options'] = MagicMock()
-sys.modules['docling.datamodel.pipeline_options'].PdfPipelineOptions = MockPdfPipelineOptions
+sys.modules['docling.datamodel.pipeline_options'].VlmConvertOptions = MockVlmConvertOptions
+sys.modules['docling.datamodel.pipeline_options'].VlmPipelineOptions = MockVlmPipelineOptions
+sys.modules['docling.datamodel.vlm_engine_options'] = MagicMock()
+sys.modules['docling.datamodel.vlm_engine_options'].TransformersVlmEngineOptions = object
 sys.modules['docling.datamodel.base_models'] = MagicMock()
 sys.modules['docling.datamodel.base_models'].InputFormat = MockInputFormat
 sys.modules['docling.document_converter'] = MagicMock()
 sys.modules['docling.document_converter'].PdfFormatOption = MockPdfFormatOption
+sys.modules['docling.pipeline'] = MagicMock()
+sys.modules['docling.pipeline.vlm_pipeline'] = MagicMock()
+sys.modules['docling.pipeline.vlm_pipeline'].VlmPipeline = object
 
 # Add parent path to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -265,6 +284,17 @@ class TestParserIntegration(unittest.TestCase):
             any(e["type"] == "log" and e["level"] == "warn"
                 and "nenhum texto" in e["message"].lower() for e in events),
             events)
+
+    def test_partial_status_becomes_a_warning(self):
+        # converter mock devolve status parcial: o aviso carrega o status
+        # real e a conversao continua com sucesso
+        import engines.parser as parser_module
+        seen = []
+        parser_module._warn_if_partial(
+            type("R", (), {"status": "ConversionStatus.PARTIAL_SUCCESS"})(),
+            lambda **event: seen.append(event), [])
+        self.assertEqual(seen[0]["level"], "warn")
+        self.assertIn("PARTIAL_SUCCESS", seen[0]["message"])
 
 if __name__ == "__main__":
     unittest.main()
