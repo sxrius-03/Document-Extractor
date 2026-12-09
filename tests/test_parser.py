@@ -310,5 +310,33 @@ class TestParserIntegration(unittest.TestCase):
         self.assertEqual(seen, [])
         self.assertEqual(warnings_list, [])
 
+    def test_non_pdf_partial_status_becomes_a_warning(self):
+        """Ramo nao-PDF tambem passava batido: parcial so avisava no PDF."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            png = os.path.join(temp_dir, "pagina.png")
+            PILImage.new("RGB", (10, 10), "white").save(png)
+
+            class FakeDoc:
+                def export_to_markdown(self, image_mode=None):
+                    return "texto da imagem"
+
+            class FakeConverter:
+                def convert(self, path):
+                    return type("R", (), {
+                        "status": "ConversionStatus.PARTIAL_SUCCESS",
+                        "document": FakeDoc(),
+                    })()
+
+            events = []
+            with patch("engines.parser.get_hardware_status",
+                       return_value={"cuda_available": False}):
+                result = parse_document(
+                    png, on_event=events.append,
+                    config_override={"device": "cpu", "md_path": temp_dir},
+                    converter=FakeConverter())
+        self.assertTrue(result["success"], result)
+        self.assertTrue(any("PARTIAL_SUCCESS" in w
+                            for w in result["warnings"]), result["warnings"])
+
 if __name__ == "__main__":
     unittest.main()

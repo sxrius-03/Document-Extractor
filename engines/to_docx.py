@@ -219,15 +219,16 @@ def convert_with_docling(src, cfg, emit, converter=None):
 
     from config_schema import detect_kind
     from engines.parser import (
-        build_vlm_options, get_hardware_status, vlm_model_label,
+        _warn_if_partial, build_vlm_options, get_hardware_status,
+        vlm_model_label,
     )
 
     cuda = get_hardware_status(use_cache=True)["cuda_available"]
     device = "cuda" if cuda and cfg.get("device", "auto") != "cpu" else "cpu"
-    opts = build_vlm_options(cfg, device)
-    emit(type="log", level="info",
-         message=f"Modelo VLM: {vlm_model_label(opts)}")
     if converter is None:
+        opts = build_vlm_options(cfg, device)
+        emit(type="log", level="info",
+             message=f"Modelo VLM: {vlm_model_label(opts)}")
         converter = DocumentConverter(format_options={
             InputFormat.PDF: PdfFormatOption(
                 pipeline_cls=VlmPipeline, pipeline_options=opts),
@@ -255,6 +256,7 @@ def convert_with_docling(src, cfg, emit, converter=None):
         for start, end in blocks:
             kwargs = {} if len(blocks) == 1 else {"page_range": (start, end)}
             result = converter.convert(eff_src, **kwargs)
+            _warn_if_partial(result, emit, [])
             last_page = append_docling(word, result.document, emit, last_page=last_page)
             emit(type="progress", current=end, total=total)
             del result

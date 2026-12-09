@@ -687,6 +687,7 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         else:
             from docling_core.types.doc.document import ImageRefMode
             result = converter.convert(file_path)
+            _warn_if_partial(result, emit, warnings_list)
             extracted_markdown = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
             extracted_markdown = clean_markdown(extracted_markdown)
 

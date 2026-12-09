@@ -416,6 +416,39 @@ class TestConvertToDocx(unittest.TestCase):
         self.assertTrue(os.path.isfile(target))
 
 
+class TestConvertWithDoclingPartial(unittest.TestCase):
+    def test_supplied_converter_skips_label_and_warns_on_partial(self):
+        """Converter reusado (pool): rotulo so ao construir; status parcial
+        vira warn que o tracked() do convert_to_docx captura."""
+        from unittest.mock import patch
+
+        from docling_core.types.doc import DoclingDocument
+
+        from engines.to_docx import convert_with_docling
+
+        fake_result = type("R", (), {
+            "status": "ConversionStatus.PARTIAL_SUCCESS",
+            "document": DoclingDocument(name="t"),
+        })()
+
+        class FakeConverter:
+            def convert(self, src, **kwargs):
+                return fake_result
+
+        events = []
+        with patch("engines.parser.build_vlm_options") as build, \
+                patch("engines.parser.get_hardware_status",
+                      return_value={"cuda_available": False}):
+            convert_with_docling(SAMPLE_PDF, {}, lambda **e: events.append(e),
+                                 converter=FakeConverter())
+        build.assert_not_called()
+        self.assertFalse(any("Modelo VLM" in e.get("message", "")
+                             for e in events))
+        self.assertTrue(any(e.get("type") == "log" and e.get("level") == "warn"
+                            and "PARTIAL_SUCCESS" in e.get("message", "")
+                            for e in events), events)
+
+
 if __name__ == "__main__":
     unittest.main()
 
