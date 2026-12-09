@@ -18,7 +18,7 @@ def silence_third_party_noise():
     mensagens nao apontam bug nosso.
 
     Chamada duas vezes de proposito -- aqui no import do modulo E de novo
-    logo antes de construir o `DocumentConverter` (`build_pipeline_options`
+    logo antes de construir o `DocumentConverter` (`build_vlm_options`
     e `batch._pool_worker.get_converter`): bibliotecas de ML costumam
     resetar o proprio nivel de log quando terminam de importar, o que
     apagaria uma configuracao feita so uma vez no topo do arquivo.
@@ -581,10 +581,10 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
         # Compute portable relative Markdown link directory
         rel_img_dir = os.path.relpath(img_subdir, md_path_dir).replace("\\", "/")
         
-        pipeline_opts = build_vlm_options(config, resolved_device)
-        emit(type="log", level="info",
-             message=f"Modelo VLM: {vlm_model_label(pipeline_opts)}")
         if converter is None:
+            pipeline_opts = build_vlm_options(config, resolved_device)
+            emit(type="log", level="info",
+                 message=f"Modelo VLM: {vlm_model_label(pipeline_opts)}")
             converter = DocumentConverter(
                 format_options={
                     InputFormat.PDF: PdfFormatOption(
@@ -686,9 +686,9 @@ To enable full-fidelity layout extraction using IBM's Docling engine on your sel
             extracted_markdown = clean_markdown(extracted_markdown)
 
         if not (extracted_markdown or "").strip():
-            # PDF so de imagem com OCR desligado sai com zero caractere. Sem
-            # dizer isto, o .md vazio e o "Done" na fila passam por conversao
-            # bem sucedida.
+            # pagina em branco ou truncada no pipeline VLM sai com zero
+            # caractere. Sem dizer isto, o .md vazio e o "Done" na fila passam
+            # por conversao bem sucedida.
             warnings_list.append(
                 "A conversao nao produziu nenhum texto: o modelo VLM nao "
                 "leu conteudo destas paginas.")

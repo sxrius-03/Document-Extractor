@@ -290,11 +290,22 @@ class TestParserIntegration(unittest.TestCase):
         # real e a conversao continua com sucesso
         import engines.parser as parser_module
         seen = []
+        warnings_list = []
         parser_module._warn_if_partial(
             type("R", (), {"status": "ConversionStatus.PARTIAL_SUCCESS"})(),
-            lambda **event: seen.append(event), [])
+            lambda **event: seen.append(event), warnings_list)
         self.assertEqual(seen[0]["level"], "warn")
         self.assertIn("PARTIAL_SUCCESS", seen[0]["message"])
+        self.assertEqual(len(warnings_list), 1)
+        self.assertIn("PARTIAL_SUCCESS", warnings_list[0])
+        # sem status (mock antigo): no-op, nenhum evento e lista intocada
+        seen.clear()
+        warnings_list.clear()
+        parser_module._warn_if_partial(
+            type("R", (), {})(),
+            lambda **event: seen.append(event), warnings_list)
+        self.assertEqual(seen, [])
+        self.assertEqual(warnings_list, [])
 
 if __name__ == "__main__":
     unittest.main()
