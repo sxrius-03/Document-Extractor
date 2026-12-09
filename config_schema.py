@@ -119,9 +119,8 @@ DEFAULT_CONFIG = {
     "md_path": "",
     "docx_path": "",
     "num_threads": default_threads(),
-    # formula vira LaTeX em vez de "<!-- formula-not-decoded -->". Custa o
-    # download de um modelo na primeira vez e deixa a conversao mais lenta.
-    "formula_enrichment": True,
+    # preset VLM vazio = o device decide (cuda: 2B, cpu: 500M).
+    "vlm_model": "",
 }
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),

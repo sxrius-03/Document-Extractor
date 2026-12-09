@@ -8,7 +8,7 @@ import os
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QLabel,
-    QLineEdit, QPushButton, QRadioButton, QButtonGroup, QSpinBox, QCheckBox,
+    QLineEdit, QPushButton, QRadioButton, QButtonGroup, QSpinBox,
     QFileDialog, QMessageBox,
 )
 
@@ -155,14 +155,7 @@ class SettingsPanel(QWidget):
         layout.addWidget(QLabel("Threads:"), 1, 0)
         layout.addWidget(self.spin_threads, 1, 1)
 
-        # sem isto toda equacao vira "<!-- formula-not-decoded -->" no .md
-        self.chk_formula = QCheckBox("Formulas em LaTeX")
-        self.chk_formula.setToolTip(
-            "Converte equacoes em LaTeX. Baixa um modelo na primeira vez e "
-            "deixa a conversao mais lenta.")
-        layout.addWidget(self.chk_formula, 2, 0, 1, 2)
-
-        self.lbl_ocr_hint = QLabel("Device e Threads valem so para o motor OCR.")
+        self.lbl_ocr_hint = QLabel("Device e Threads valem para o motor VLM.")
         layout.addWidget(self.lbl_ocr_hint, 3, 0, 1, 2)
 
         layout.setColumnStretch(1, 1)
@@ -180,7 +173,6 @@ class SettingsPanel(QWidget):
             max(self.spin_threads.minimum(),
                 min(int(cfg["num_threads"]), self.spin_threads.maximum()))
         )
-        self.chk_formula.setChecked(bool(cfg["formula_enrichment"]))
 
     def _connect_signals(self):
         """Liga tudo ao unico slot de auto-save. Chamado apos _apply_config."""
@@ -191,7 +183,6 @@ class SettingsPanel(QWidget):
 
         self.device_group.buttonClicked.connect(self._save_config)
         self.spin_threads.valueChanged.connect(self._save_config)
-        self.chk_formula.toggled.connect(self._save_config)
         # Os displays de path sao read-only: quem salva e o proprio seletor,
         # senao cada escolha gravaria duas vezes.
 
@@ -202,7 +193,6 @@ class SettingsPanel(QWidget):
             "md_path": self.md_path_display.text(),
             "docx_path": self.docx_path_display.text(),
             "num_threads": self.spin_threads.value(),
-            "formula_enrichment": self.chk_formula.isChecked(),
         }
 
     def set_flow(self, flow):
@@ -210,7 +200,6 @@ class SettingsPanel(QWidget):
         widgets sao os mesmos, so muda o que aparece."""
         is_docx = flow == _schema.FLOW_DOCX
         self.group_paths_md.setVisible(not is_docx)
-        self.chk_formula.setVisible(not is_docx)
         self.group_paths_docx.setVisible(is_docx)
         self.group_motor.setVisible(is_docx)
         self.lbl_ocr_hint.setVisible(is_docx)

@@ -364,60 +364,68 @@ def _restore_negations_from_pdf(markdown, pdf_path, emit):
     return restore_negations(markdown, raw)
 
 
-def build_pipeline_options(config, resolved_device):
-    """Monta as opcoes do pipeline do Docling a partir do config.
+VLM_PRESETS = {
+    "cuda": "granite_docling_v2_2b",
+    "cpu": "granite_docling_v2_500m",
+}
+VLM_REPOS = {
+    "granite_docling_v2_2b": "ibm-granite/granite-docling-v2-2b",
+    "granite_docling_v2_500m": "ibm-granite/granite-docling-v2-500m",
+}
 
-    Separado de `parse_document` para ser testavel sem converter documento
-    nenhum: e aqui que uma opcao esquecida vira material de matematica sem
-    equacao ("<!-- formula-not-decoded -->" no lugar de cada formula).
 
-    Ponto unico antes de montar o `DocumentConverter`, chamado tanto pelo
-    caminho legado quanto pelo `_pool_worker` -- reaplica o silenciamento de
-    ruido do transformers/torch (`silence_third_party_noise`) porque o
-    import do proprio docling/transformers, que acontece so agora, pode
-    resetar o nivel de log configurado no topo do modulo.
+def vlm_model_label(opts):
+    """Repo id do modelo VLM resolvido: prova no log de qual modelo rodou."""
+    return opts.vlm_options.model_spec.default_repo_id
+
+
+def build_vlm_options(config, resolved_device):
+    """Monta as opcoes do pipeline VLM (Granite Docling V2) a partir do config.
+
+    Preset explicito sempre: o default do SDK continua o granite_docling
+    258M (v1), e rodar o modelo errado em silencio e o erro que esta
+    funcao existe para impedir. Repo divergente levanta antes de qualquer
+    conversao. Tamanho segue o device resolvido; `vlm_model` no config
+    vence os dois.
     """
     silence_third_party_noise()
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.datamodel.accelerator_options import (
         AcceleratorDevice, AcceleratorOptions,
     )
+    from docling.datamodel.pipeline_options import (
+        VlmConvertOptions, VlmPipelineOptions,
+    )
+    from docling.datamodel.vlm_engine_options import (
+        TransformersVlmEngineOptions,
+    )
     from config_schema import DEFAULT_CONFIG as _SCHEMA
 
+    config = config or {}
+    preset = (config.get("vlm_model")
+              or VLM_PRESETS.get(resolved_device, "granite_docling_v2_500m"))
+    vlm_options = VlmConvertOptions.from_preset(
+        preset, engine_options=TransformersVlmEngineOptions())
+    expected_repo = VLM_REPOS.get(preset)
+    repo_id = vlm_options.model_spec.default_repo_id
+    if expected_repo is None or repo_id != expected_repo:
+        raise ValueError(
+            f"Preset VLM {preset!r} resolveu para {repo_id!r}, esperado "
+            f"{expected_repo!r}. Recusado: so Granite Docling V2 roda aqui.")
+    if preset == "granite_docling_v2_500m":
+        # roteador de densidade do proprio modelo: pagina densa vai pro
+        # caminho fino, pagina comum fica no grosso (mais rapido)
+        vlm_options.model_spec.extra_generation_config[
+            "extra_processor_kwargs"] = {"fine_route": "auto"}
     acc_device = (AcceleratorDevice.CUDA if resolved_device == "cuda"
                   else AcceleratorDevice.CPU)
-    opts = PdfPipelineOptions()
-    opts.accelerator_options = AcceleratorOptions(
-        device=acc_device,
-        num_threads=config.get("num_threads", _SCHEMA["num_threads"]))
-    # batch configurável via overrides: 1 é seguro (bad_alloc histórico), mas com
-    # 16 GB VRAM (RTX 5060 Ti) dá para testar 2-4 para elevar GPU de 33% → 60%.
-    opts.layout_batch_size = int(config.get("layout_batch_size", 1))
-    opts.table_batch_size = int(config.get("table_batch_size", 1))
-    opts.ocr_batch_size = int(config.get("ocr_batch_size", 1))
-    # chunk_size intra-arquivo: >20p já fatia sequencialmente (parser.py:533)
-    # 20→40 reduz launches do Converter em PDFs 500p
-    opts._extra_chunk_size = int(config.get("chunk_size", 20))
-    opts.do_table_structure = True
-    # MEDIDO: ligar OCR num PDF que ja tem camada de texto DESTROI o
-    # documento — o Handout 02 caiu de 154 linhas para 4, sem figura
-    # nenhuma, porque a passada de OCR substitui o texto que o PDF ja
-    # tinha. Por isso `ocr` fica False por padrao, e so quem chama decide
-    # ligar (batch.py so liga pra doc sem camada de texto nenhuma — testado
-    # em scan de verdade: conteudo de capitulo sai legivel, so sumario/
-    # indice sai como tabela mal-classificada pelo modelo de layout, sem
-    # flag conhecida que resolva isso).
-    opts.do_ocr = bool(config.get("ocr", False))
-    if opts.do_ocr:
-        from docling.datamodel.pipeline_options import EasyOcrOptions
-        # sem isto o default do Docling e RapidOCR com modelo chines, que
-        # arranca todo acento do PT-BR (medido: "Introdução" -> "Introducao")
-        opts.ocr_options = EasyOcrOptions()
-    opts.generate_picture_images = True
-    opts.images_scale = float(config.get("images_scale", 2.0))
-    opts.do_formula_enrichment = bool(
-        config.get("formula_enrichment", _SCHEMA["formula_enrichment"]))
-    return opts
+    return VlmPipelineOptions(
+        vlm_options=vlm_options,
+        accelerator_options=AcceleratorOptions(
+            device=acc_device,
+            num_threads=int(config.get("num_threads",
+                                       _SCHEMA["num_threads"]))),
+        generate_page_images=True,
+    )
 
 
 def parse_document(file_path, on_event=None, config_override=None,
