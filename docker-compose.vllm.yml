@@ -1,0 +1,39 @@
+# Servidor vLLM opcional para o engine "api" do pipeline VLM.
+# Uso: docker compose -f docker-compose.vllm.yml up -d
+# Requer Docker Desktop (WSL2) com GPU NVIDIA e driver atual.
+# Cliente: config vlm_engine="api" (default da URL: localhost:8000).
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: vllm-granite
+    ipc: host
+    ports:
+      - "8000:8000"
+    volumes:
+      - vllm_hf:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command:
+      - --model
+      - ibm-granite/granite-docling-v2-500m
+      - --model-impl
+      - transformers
+      - --max-model-len
+      - "32768"
+      - --max-num-batched-tokens
+      - "16384"
+      - --gpu-memory-utilization
+      - "0.8"
+      - --api-server-count
+      - "2"
+      - --trust-request-mm-kwargs
+      - --speculative-config
+      - '{"method": "mtp", "num_speculative_tokens": 3}'
+volumes:
+  vllm_hf:
+    name: vllm-spike_vllm_hf

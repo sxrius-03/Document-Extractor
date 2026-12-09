@@ -164,6 +164,12 @@ class SettingsPanel(QWidget):
     def _apply_config(self, cfg):
         """Hidrata os widgets. Chamado antes de qualquer conexao de sinal."""
         self._vlm_model = cfg.get("vlm_model", "")
+        self._vlm_engine = cfg.get(
+            "vlm_engine", _schema.DEFAULT_CONFIG["vlm_engine"])
+        self._vlm_api_url = cfg.get(
+            "vlm_api_url", _schema.DEFAULT_CONFIG["vlm_api_url"])
+        self._vlm_concurrency = cfg.get(
+            "vlm_concurrency", _schema.DEFAULT_CONFIG["vlm_concurrency"])
         button = self.device_group.button(ID_BY_DEVICE.get(cfg["device"], 0))
         if button is not None:
             button.setChecked(True)
@@ -195,6 +201,13 @@ class SettingsPanel(QWidget):
             "docx_path": self.docx_path_display.text(),
             "num_threads": self.spin_threads.value(),
             "vlm_model": getattr(self, "_vlm_model", ""),
+            "vlm_engine": getattr(
+                self, "_vlm_engine", _schema.DEFAULT_CONFIG["vlm_engine"]),
+            "vlm_api_url": getattr(
+                self, "_vlm_api_url", _schema.DEFAULT_CONFIG["vlm_api_url"]),
+            "vlm_concurrency": getattr(
+                self, "_vlm_concurrency",
+                _schema.DEFAULT_CONFIG["vlm_concurrency"]),
         }
 
     def set_flow(self, flow):

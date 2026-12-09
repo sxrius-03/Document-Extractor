@@ -39,16 +39,25 @@ class FakeAcceleratorOptions:
 class FakeVlmPipelineOptions:
     def __init__(self, vlm_options=None, accelerator_options=None,
                  generate_page_images=False, generate_picture_images=False,
-                 images_scale=1.0):
+                 images_scale=1.0, enable_remote_services=False):
         self.vlm_options = vlm_options
         self.accelerator_options = accelerator_options
         self.generate_page_images = generate_page_images
         self.generate_picture_images = generate_picture_images
         self.images_scale = images_scale
+        self.enable_remote_services = enable_remote_services
 
 
 class FakeTransformersVlmEngineOptions:
     pass
+
+
+class FakeApiVlmEngineOptions:
+    def __init__(self, engine_type=None, url=None, concurrency=1, timeout=None):
+        self.engine_type = engine_type
+        self.url = url
+        self.concurrency = concurrency
+        self.timeout = timeout
 
 
 def _fake_docling_modules(repo_overrides=None):
@@ -71,6 +80,8 @@ def _fake_docling_modules(repo_overrides=None):
     po.VlmPipelineOptions = FakeVlmPipelineOptions
     eo = types.ModuleType("docling.datamodel.vlm_engine_options")
     eo.TransformersVlmEngineOptions = FakeTransformersVlmEngineOptions
+    eo.ApiVlmEngineOptions = FakeApiVlmEngineOptions
+    eo.VlmEngineType = types.SimpleNamespace(API="api")
     return {
         "docling.datamodel.accelerator_options": acc,
         "docling.datamodel.pipeline_options": po,
@@ -120,6 +131,22 @@ class TestBuildVlmOptions(unittest.TestCase):
         opts = self._build({}, "cpu")
         self.assertIsInstance(opts.vlm_options.engine_options,
                               FakeTransformersVlmEngineOptions)
+        self.assertFalse(opts.enable_remote_services)
+
+    def test_api_engine_uses_server_options(self):
+        opts = self._build({"vlm_engine": "api", "vlm_concurrency": 32,
+                            "vlm_api_url": "http://localhost:9999/v1/chat/completions"},
+                           "cpu")
+        engine = opts.vlm_options.engine_options
+        self.assertIsInstance(engine, FakeApiVlmEngineOptions)
+        self.assertEqual(engine.url,
+                         "http://localhost:9999/v1/chat/completions")
+        self.assertEqual(engine.concurrency, 32)
+        self.assertTrue(opts.enable_remote_services)
+
+    def test_unknown_engine_kind_fails_closed(self):
+        with self.assertRaises(ValueError):
+            self._build({"vlm_engine": "bogus"}, "cpu")
 
     def test_schema_default_vlm_model_is_empty(self):
         import config_schema

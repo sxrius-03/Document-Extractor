@@ -422,8 +422,25 @@ def build_vlm_options(config, resolved_device):
         raise ValueError(
             f"Preset VLM {preset!r} nao e Granite Docling V2. Recusado: "
             f"so granite_docling_v2_2b e granite_docling_v2_500m rodam aqui.")
+    engine_kind = config.get("vlm_engine", _SCHEMA["vlm_engine"])
+    if engine_kind == "api":
+        from docling.datamodel.vlm_engine_options import (
+            ApiVlmEngineOptions, VlmEngineType,
+        )
+        engine_options = ApiVlmEngineOptions(
+            engine_type=VlmEngineType.API,
+            url=config.get("vlm_api_url", _SCHEMA["vlm_api_url"]),
+            concurrency=int(config.get(
+                "vlm_concurrency", _SCHEMA["vlm_concurrency"])),
+            timeout=600.0)
+    elif engine_kind == "transformers":
+        engine_options = TransformersVlmEngineOptions()
+    else:
+        raise ValueError(
+            f"vlm_engine {engine_kind!r} desconhecido. "
+            f"Use 'transformers' ou 'api'.")
     vlm_options = VlmConvertOptions.from_preset(
-        preset, engine_options=TransformersVlmEngineOptions())
+        preset, engine_options=engine_options)
     repo_id = vlm_options.model_spec.default_repo_id
     if repo_id != expected_repo:
         raise ValueError(
@@ -444,6 +461,7 @@ def build_vlm_options(config, resolved_device):
         generate_page_images=True,
         generate_picture_images=True,
         images_scale=float(config.get("images_scale", 2.0)),
+        enable_remote_services=(engine_kind == "api"),
     )
 
 

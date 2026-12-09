@@ -42,6 +42,7 @@ python main.py
 - Python 3.10+
 - PyQt6
 - Docling 2.x com presets granite_docling_v2 (`pip install docling "transformers>=5.23.0"`): optional; simulation mode activates when absent
+- vLLM server (optional, much faster): `docker compose -f docker-compose.vllm.yml up -d`, then set `"vlm_engine": "api"` in `config.json`. Default engine stays in-process Transformers.
 - CUDA-enabled PyTorch (optional, for GPU acceleration):
   ```bash
   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128

@@ -115,10 +115,14 @@ class TestSettingsPanelConfig(unittest.TestCase):
     def test_vlm_model_survives_a_save(self):
         with io.open(self.cfg, "w", encoding="utf-8") as f:
             json.dump({"device": "gpu", "md_path": "C:/x",
-                       "vlm_model": "granite_docling_v2_500m"}, f)
+                       "vlm_model": "granite_docling_v2_500m",
+                       "vlm_engine": "api", "vlm_concurrency": 32}, f)
         panel = SettingsPanel()
         panel.rb_cpu.click()
-        self.assertEqual(self._saved()["vlm_model"], "granite_docling_v2_500m")
+        saved = self._saved()
+        self.assertEqual(saved["vlm_model"], "granite_docling_v2_500m")
+        self.assertEqual(saved["vlm_engine"], "api")
+        self.assertEqual(saved["vlm_concurrency"], 32)
 
     def test_saved_file_always_holds_the_whole_schema(self):
         panel = SettingsPanel()

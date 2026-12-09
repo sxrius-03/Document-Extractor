@@ -121,6 +121,11 @@ DEFAULT_CONFIG = {
     "num_threads": default_threads(),
     # preset VLM vazio = o device decide (cuda: 2B, cpu: 500M).
     "vlm_model": "",
+    # engine VLM: "transformers" roda o modelo no processo; "api" delega
+    # ao servidor vLLM local (docker-compose.vllm.yml) via HTTP.
+    "vlm_engine": "transformers",
+    "vlm_api_url": "http://localhost:8000/v1/chat/completions",
+    "vlm_concurrency": 64,
 }
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
