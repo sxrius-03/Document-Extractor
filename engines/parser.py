@@ -10,6 +10,9 @@ import warnings
 # depois que a lib ja importou perde pra configuracao interna dela.
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
+# transformers 5.27 liga use_kernels por padrao: os kernels do hub
+# importam triton, que nao existe neste Windows, e o load do modelo morre
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 
 def silence_third_party_noise():
