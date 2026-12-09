@@ -248,6 +248,62 @@ class TestUniqueDocxPath(unittest.TestCase):
         self.assertNotEqual(first, second)
 
 
+class TestEnsureSaneDpi(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="de_dpi_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def _cleanup(self, path):
+        def remove():
+            if path and os.path.exists(path):
+                os.remove(path)
+        self.addCleanup(remove)
+
+    def test_png_without_dpi_is_normalized(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "sem_dpi.png")
+        Image.new("RGB", (20, 10), "white").save(src)
+        out = _ensure_sane_dpi(src)
+        self._cleanup(out)
+        self.assertNotEqual(out, src)
+        with Image.open(out) as reopened:
+            dpi = reopened.info.get("dpi")
+        self.assertIsNotNone(dpi)
+        self.assertAlmostEqual(dpi[0], 200, places=2)
+        self.assertAlmostEqual(dpi[1], 200, places=2)
+
+    def test_png_with_sane_dpi_unchanged(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "com_dpi.png")
+        Image.new("RGB", (20, 10), "white").save(src, dpi=(300, 300))
+        self.assertEqual(_ensure_sane_dpi(src), src)
+
+    def test_multipage_tiff_with_absurd_dpi_preserves_frames(self):
+        from PIL import Image
+
+        from engines.to_docx import _ensure_sane_dpi
+
+        src = os.path.join(self.dir, "multi.tiff")
+        first = Image.new("RGB", (20, 10), "white")
+        second = Image.new("RGB", (20, 10), "black")
+        first.save(src, save_all=True, append_images=[second], dpi=(1, 1))
+        out = _ensure_sane_dpi(src)
+        self._cleanup(out)
+        self.assertNotEqual(out, src)
+        with Image.open(out) as reopened:
+            self.assertEqual(reopened.n_frames, 2)
+            dpi = reopened.info.get("dpi")
+        self.assertIsNotNone(dpi)
+        self.assertAlmostEqual(dpi[0], 200, places=2)
+        self.assertAlmostEqual(dpi[1], 200, places=2)
+
+
 class TestConvertToDocx(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="de_docx_")
