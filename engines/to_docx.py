@@ -163,25 +163,30 @@ def convert_with_docling(src, cfg, emit, converter=None):
     from docling.document_converter import (
         DocumentConverter, ImageFormatOption, PdfFormatOption,
     )
+    from docling.pipeline.vlm_pipeline import VlmPipeline
 
     from config_schema import detect_kind
     from engines.parser import (
-        build_pipeline_options, get_hardware_status, silence_third_party_noise,
+        build_vlm_options, get_hardware_status, silence_third_party_noise,
+        vlm_model_label,
     )
 
     cuda = get_hardware_status(use_cache=True)["cuda_available"]
     device = "cuda" if cuda and cfg.get("device", "auto") != "cpu" else "cpu"
-    opts = build_pipeline_options(dict(cfg, ocr=True), device)
+    opts = build_vlm_options(cfg, device)
+    emit(type="log", level="info",
+         message=f"Modelo VLM: {vlm_model_label(opts)}")
     if converter is None:
         converter = DocumentConverter(format_options={
-            InputFormat.PDF: PdfFormatOption(pipeline_options=opts),
-            InputFormat.IMAGE: ImageFormatOption(pipeline_options=opts),
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=VlmPipeline, pipeline_options=opts),
+            InputFormat.IMAGE: ImageFormatOption(
+                pipeline_cls=VlmPipeline, pipeline_options=opts),
         })
-    silence_third_party_noise()
 
     total = _page_count(src) if detect_kind(src) == "pdf" else 1
     if total > MAX_PAGES_WHOLE:
-        chunk = int(getattr(opts, "_extra_chunk_size", MAX_PAGES_WHOLE))
+        chunk = int(cfg.get("chunk_size", MAX_PAGES_WHOLE))
         blocks = [(s, min(s + chunk - 1, total)) for s in range(1, total + 1, chunk)]
     else:
         blocks = [(1, total)]

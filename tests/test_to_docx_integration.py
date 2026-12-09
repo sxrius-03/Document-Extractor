@@ -20,7 +20,7 @@ from PIL import Image
 from engines.to_docx import convert_with_docling
 
 SAMPLE_PDF = os.path.join(os.path.dirname(__file__), "Present Perfect x Present Perfect Continuous.pdf")
-CFG = {"formula_enrichment": False}
+CFG = {}
 
 
 def _words(text):
