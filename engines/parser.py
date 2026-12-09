@@ -429,11 +429,10 @@ def build_vlm_options(config, resolved_device):
         raise ValueError(
             f"Preset VLM {preset!r} resolveu para {repo_id!r}, esperado "
             f"{expected_repo!r}. Recusado: so Granite Docling V2 roda aqui.")
-    if preset == "granite_docling_v2_500m":
-        # roteador de densidade do proprio modelo: pagina densa vai pro
-        # caminho fino, pagina comum fica no grosso (mais rapido)
-        vlm_options.model_spec.extra_generation_config[
-            "extra_processor_kwargs"] = {"fine_route": "auto"}
+    # 500M fica no caminho grosso (default do modelo, sem kwargs): o
+    # roteador "auto" quebra no engine Transformers do docling 2.157 em
+    # pagina densa (tokens 1792 vs features 448, medido no BL12).
+    # ponytail: reativar fine_route quando o mismatch for corrigido upstream.
     acc_device = (AcceleratorDevice.CUDA if resolved_device == "cuda"
                   else AcceleratorDevice.CPU)
     return VlmPipelineOptions(

@@ -143,11 +143,12 @@ class TestBuildVlmOptions(unittest.TestCase):
         opts = self._build({"images_scale": 3.0}, "cuda")
         self.assertEqual(opts.images_scale, 3.0)
 
-    def test_500m_gets_density_router(self):
+    def test_500m_stays_on_coarse_route(self):
+        # "auto" quebra paginas densas no engine Transformers (tokens
+        # 1792 vs features 448 no BL12); default do modelo e o grosso
         opts = self._build({}, "cpu")
         extra = opts.vlm_options.model_spec.extra_generation_config
-        self.assertEqual(extra.get("extra_processor_kwargs"),
-                         {"fine_route": "auto"})
+        self.assertNotIn("extra_processor_kwargs", extra)
 
     def test_2b_does_not_get_density_router(self):
         opts = self._build({}, "cuda")
