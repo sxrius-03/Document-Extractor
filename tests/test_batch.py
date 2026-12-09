@@ -606,8 +606,7 @@ class TestDocxFlow(unittest.TestCase):
 
         pdf = self._sample("a.pdf")
         target = os.path.join(self.out, "a.docx")
-        cfg = dict(load_config(), flow="docx", docx_target=target, ocr=True,
-                   formula_enrichment=False)
+        cfg = dict(load_config(), flow="docx", docx_target=target)
         tasks, results = queue_mod.Queue(), queue_mod.Queue()
         tasks.put((pdf, 1, self.out, cfg))
         tasks.put(None)
@@ -616,9 +615,10 @@ class TestDocxFlow(unittest.TestCase):
         # sys.modules ao sair, entao rodar sozinho ou na suite nao muda
         # (test_parser.py tambem troca docling por mocks em sys.modules)
         fake_docling = {"docling.datamodel.base_models": MagicMock(),
-                        "docling.document_converter": MagicMock()}
+                        "docling.document_converter": MagicMock(),
+                        "docling.pipeline.vlm_pipeline": MagicMock()}
         with patch.dict(sys.modules, fake_docling), \
-                patch("engines.parser.build_pipeline_options", return_value=MagicMock()), \
+                patch("engines.parser.build_vlm_options", return_value=MagicMock()), \
                 patch("engines.parser.get_hardware_status",
                       return_value={"cuda_available": False}):
             batch._pool_worker(tasks, results, 0)
