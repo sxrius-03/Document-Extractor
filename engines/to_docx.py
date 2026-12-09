@@ -167,8 +167,7 @@ def convert_with_docling(src, cfg, emit, converter=None):
 
     from config_schema import detect_kind
     from engines.parser import (
-        build_vlm_options, get_hardware_status, silence_third_party_noise,
-        vlm_model_label,
+        build_vlm_options, get_hardware_status, vlm_model_label,
     )
 
     cuda = get_hardware_status(use_cache=True)["cuda_available"]
