@@ -124,7 +124,9 @@ DEFAULT_CONFIG = {
     # engine VLM: "transformers" roda o modelo no processo; "api" delega
     # ao servidor vLLM local (docker-compose.vllm.yml) via HTTP.
     "vlm_engine": "transformers",
-    "vlm_api_url": "http://localhost:8000/v1/chat/completions",
+    # 127.0.0.1 explicito: no Docker Desktop/Windows o publish IPv6 de
+    # localhost pode travar (medido: ::1 timeout, 127.0.0.1 responde em ms)
+    "vlm_api_url": "http://127.0.0.1:8000/v1/chat/completions",
     "vlm_concurrency": 64,
 }
 
