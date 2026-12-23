@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import unittest
 from queue import Queue   # sincrona: multiprocessing.Queue entrega por thread e da flaky
 from unittest.mock import patch
@@ -37,6 +40,30 @@ class TestParserEvents(unittest.TestCase):
         self.assertEqual(seen[-1]["type"], "result")
         self.assertFalse(seen[-1]["success"])
         self.assertIn("boom", seen[-1]["error"])
+
+
+class TestHubKernelsEnvDefault(unittest.TestCase):
+    def test_parser_import_sets_use_hub_kernels_0_before_heavy_imports(self):
+        """DOC-ONLY (licoes-projetos/document-extractor.md:219): no Windows o
+        transformers liga use_kernels e importa triton, que nao existe aqui.
+        O default precisa estar no ambiente ja no import do parser, antes de
+        qualquer import pesado (docling/transformers sao lazy)."""
+        env = {k: v for k, v in os.environ.items() if k != "USE_HUB_KERNELS"}
+        code = (
+            "import sys\n"
+            "import engines.parser\n"
+            "import os\n"
+            "print(os.environ.get('USE_HUB_KERNELS', ''))\n"
+            "print('transformers' in sys.modules)\n"
+            "print('docling' in sys.modules)\n"
+        )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        result = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True,
+            env=env, cwd=repo_root, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.strip().splitlines()
+        self.assertEqual(lines, ["0", "False", "False"])
 
 
 if __name__ == "__main__":
