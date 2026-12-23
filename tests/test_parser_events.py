@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from queue import Queue   # sincrona: multiprocessing.Queue entrega por thread e da flaky
 from unittest.mock import patch
@@ -40,6 +41,48 @@ class TestParserEvents(unittest.TestCase):
         self.assertEqual(seen[-1]["type"], "result")
         self.assertFalse(seen[-1]["success"])
         self.assertIn("boom", seen[-1]["error"])
+
+
+# Filho spawnado (Windows) so herda ambiente/PYTHONPATH do pai: este
+# sitecustomize, gated por env, troca o parse_document do filho por um
+# os._exit(3) no meio da execucao -- morte dura tipo segfault/OOM do Docling,
+# sem tocar codigo de produto nem o processo pai (ja iniciado).
+_SPAWN_KILL_SITECUSTOMIZE = (
+    "import os, sys\n"
+    "if os.environ.get('DE_SPAWN_KILL_CHILD') == '1':\n"
+    "    _root = os.environ.get('DE_SPAWN_KILL_ROOT', '')\n"
+    "    if _root and _root not in sys.path:\n"
+    "        sys.path.insert(0, _root)\n"
+    "    import engines.parser as _p\n"
+    "    def _boom(file_path, on_event=None, config_override=None, **kw):\n"
+    "        if on_event is not None:\n"
+    "            on_event({'type': 'log', 'message': 'child alive'})\n"
+    "        os._exit(3)\n"
+    "    _p.parse_document = _boom\n"
+)
+
+
+class TestSpawnedChildDeath(unittest.TestCase):
+    def test_run_one_reports_error_when_spawned_child_dies_mid_run(self):
+        """licoes-projetos/document-extractor.md:146 (spawn Windows): processo
+        filho real morre no meio da extracao -> batch._run_one devolve erro
+        'Worker morreu sem resultado', sem travar ate o timeout."""
+        import batch
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory(prefix="de_spawn_kill_") as stub_dir:
+            with open(os.path.join(stub_dir, "sitecustomize.py"), "w", encoding="utf-8") as fh:
+                fh.write(_SPAWN_KILL_SITECUSTOMIZE)
+            env = {
+                "PYTHONPATH": stub_dir,
+                "DE_SPAWN_KILL_CHILD": "1",
+                "DE_SPAWN_KILL_ROOT": repo_root,
+            }
+            with patch.dict(os.environ, env):
+                res = batch._run_one("C:/docs/a.pdf", timeout=20)
+        self.assertFalse(res["success"])
+        self.assertIn("Worker morreu sem resultado", res["error"])
+        self.assertIn("exitcode 3", res["error"])
 
 
 class TestHubKernelsEnvDefault(unittest.TestCase):
