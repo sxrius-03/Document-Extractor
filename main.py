@@ -90,6 +90,8 @@ class MainWindow(QMainWindow):
         self.seg_docx.clicked.connect(lambda: self.set_flow(FLOW_DOCX))
 
         self.lbl_flow_hint = QLabel()
+        # sem wrap o texto inteiro vira largura minima e estoura a barra em janela estreita
+        self.lbl_flow_hint.setWordWrap(True)
         row = QHBoxLayout()
         row.setContentsMargins(8, 8, 8, 0)
         row.addWidget(self.seg_md)

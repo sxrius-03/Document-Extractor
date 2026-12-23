@@ -107,6 +107,37 @@ class TestConvertLayout(unittest.TestCase):
         self.assertTrue(pdf_fonts <= docx_fonts,
                         f"fontes do PDF ausentes no DOCX: {pdf_fonts - docx_fonts}")
 
+        # DECORATIVE-SUSPECT (licoes-projetos/document-extractor.md:179): o
+        # assert acima corta familia e tamanho dos dois lados, entao um DOCX
+        # que perdesse bold/italic ou vazasse o sufixo cru da familia
+        # ("Aptos,Bold") passava verde. Estilo separado e nome cru no DOCX.
+        pdf_styles = set()
+        for page in fitz.open(SAMPLE_PDF):
+            for block in page.get_text("dict")["blocks"]:
+                for line in block.get("lines", []):
+                    for span in line["spans"]:
+                        if span["text"].strip():
+                            raw_font = span["font"]
+                            suffix = raw_font.split(",", 1)[-1].lower() \
+                                if "," in raw_font else ""
+                            family = raw_font.split(",")[0].split("-")[0].lower()
+                            pdf_styles.add((family, "bold" in suffix,
+                                            "italic" in suffix))
+        docx_styles = set()
+        docx_raw_names = set()
+        for paragraph in word.paragraphs:
+            for run in paragraph.runs:
+                if run.text.strip():
+                    name = run.font.name or paragraph.style.font.name or ""
+                    docx_raw_names.add(name)
+                    docx_styles.add((name.lower().split(",")[0].split("-")[0],
+                                     bool(run.bold), bool(run.italic)))
+        self.assertTrue(docx_raw_names)
+        self.assertTrue(all("," not in name for name in docx_raw_names),
+                        f"familia crua com sufixo vazou para o DOCX: {docx_raw_names}")
+        self.assertTrue(pdf_styles <= docx_styles,
+                        f"estilos do PDF ausentes no DOCX: {pdf_styles - docx_styles}")
+
         self.assertEqual(os.listdir(self.dir), ["out.docx"])
         self.assertTrue(any(e.get("type") == "log" for e in events))
 

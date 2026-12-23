@@ -1,6 +1,8 @@
 import glob
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -55,6 +57,48 @@ class TestMainWindow(unittest.TestCase):
 
     def test_settings_panel_survived_the_left_panel(self):
         self.assertIsNotNone(self.window.settings_panel)
+
+    def test_progress_bar_starts_at_zero_not_minus_one(self):
+        # QProgressBar nasce com -1; o valor inicial e 0 explicito (main.py).
+        self.assertEqual(self.window.progress_bar.value(), 0)
+
+    def test_flow_hint_label_wraps_instead_of_forcing_min_width(self):
+        # DECORATIVE-SUSPECT (licoes-projetos/document-extractor.md:199):
+        # QLabel esticada sem wordWrap impoe a largura do texto inteiro.
+        self.assertTrue(self.window.lbl_flow_hint.wordWrap())
+
+    def test_splitter_seeds_40_60_at_startup(self):
+        """DECORATIVE-SUSPECT (licoes-projetos/document-extractor.md:158):
+        setStretchFactor sozinho entrega ~54/46; quem semeia o 40/60 inicial
+        e setSizes depois dos stretch factors. Em processo separado com
+        QT_QPA_FONTDIR: offscreen sem fontes mede sizeHint errado (tofu) e a
+        razao medida nao vale nada."""
+        env = dict(os.environ)
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        fontdir = "C:/Windows/Fonts"
+        if os.path.isdir(fontdir):
+            env["QT_QPA_FONTDIR"] = fontdir
+        code = (
+            "import os\n"
+            "os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')\n"
+            "from PyQt6.QtWidgets import QApplication\n"
+            "app = QApplication([])\n"
+            "from main import MainWindow\n"
+            "w = MainWindow()\n"
+            "w.show()\n"
+            "for _ in range(3):\n"
+            "    app.processEvents()\n"
+            "s = w.splitter.sizes()\n"
+            "print(s[0], s[1])\n"
+        )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        result = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True,
+            env=env, cwd=repo_root, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        left, right = (int(part) for part in result.stdout.strip().split())
+        self.assertGreater(left + right, 0)
+        self.assertAlmostEqual(left / (left + right), 0.4, delta=0.03)
 
 
 class TestQueueProcessing(unittest.TestCase):
