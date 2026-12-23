@@ -1,0 +1,11 @@
+.superpowers/
+.worktrees/
+.agent/
+.impeccable/
+__pycache__/
+.pytest_cache/
+docs/superpowers/history/
+docs/superpowers/plans/
+docs/superpowers/specs/
+tests/*.pdf
+*.pdf
